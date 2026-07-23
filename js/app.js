@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   const seed = window.CampSeed;
   const storage = window.CampStorage;
 
@@ -10,6 +10,8 @@
     view: 'schedule',
     editMode: false,
     editAuthorizedCampId: '',
+    formCountryCode: 'BR',
+    campFormDraft: null,
     formLanguages: [],
     scheduleDrag: null,
     scheduleUndo: [],
@@ -34,8 +36,6 @@
 
   const els = {};
   let scheduleCanvasObserver = null;
-  let jordanClipboardWarmTimer = null;
-  let jordanClipboardCache = { key: '', blob: null, dataUrl: '', pending: null };
   const JORDAN_PAGE_WIDTH = 640;
   const JORDAN_PAGE_HEIGHT = 880;
   const JORDAN_FONTS = ['Arial', 'Georgia', 'Times New Roman', 'Trebuchet MS', 'Malgun Gothic'];
@@ -129,6 +129,7 @@
 
     els.campEditor.addEventListener('click', onCampEditorClick);
     els.campEditor.addEventListener('change', onCampEditorChange);
+    els.campEditor.addEventListener('input', onCampEditorInput);
     els.translationEditor.addEventListener('click', onTranslationEditorClick);
 
     els.scheduleView.addEventListener('dragstart', onScheduleDragStart);
@@ -162,8 +163,6 @@
     els.jordanView.addEventListener('change', onJordanChange);
     els.jordanView.addEventListener('input', onJordanInput);
     els.jordanView.addEventListener('contextmenu', onJordanContextMenu);
-    els.jordanView.addEventListener('pointerover', onJordanClipboardPrepare);
-    els.jordanView.addEventListener('focusin', onJordanClipboardPrepare);
     els.jordanView.addEventListener('mousedown', onJordanMouseDown);
 
     document.addEventListener('click', (event) => {
@@ -715,12 +714,15 @@
 
   function showCampEditor(mode) {
     const camp = currentCamp();
-    state.formLanguages = mode === 'edit' && camp ? [...camp.languages] : defaultLanguagesForCountry('BR');
+    state.formCountryCode = mode === 'edit' && camp ? camp.countryCode : 'BR';
+    state.campFormDraft = null;
+    state.formLanguages = mode === 'edit' && camp ? [...camp.languages] : defaultLanguagesForCountry(state.formCountryCode);
     renderCampEditor(mode);
     els.campEditor.hidden = false;
   }
 
   function hideCampEditor() {
+    state.campFormDraft = null;
     els.campEditor.hidden = true;
     els.campEditor.innerHTML = '';
   }
@@ -785,7 +787,8 @@
   function renderCampEditor(mode) {
     const camp = mode === 'edit' ? currentCamp() : null;
     const isEdit = mode === 'edit';
-    const country = getCountry(camp?.countryCode || 'BR') || seed.COUNTRIES[0];
+    const draft = state.campFormDraft || {};
+    const country = getCountry(draft.countryCode || state.formCountryCode || camp?.countryCode || 'BR') || seed.COUNTRIES[0];
     const languageChips = orderLanguages(state.formLanguages)
       .map((code) => `
         <span class="language-chip" data-code="${escapeHtml(code)}">
@@ -796,32 +799,32 @@
       .join('');
     const staffFields = isEdit ? '' : `
       <label class="acting-name-field">액팅간사님 성함
-        <input name="actingStaffName" type="text" maxlength="3" placeholder="성명 3자" value="">
+        <input name="actingStaffName" type="text" maxlength="3" placeholder="성명 3자" value="${escapeAttr(draft.actingStaffName ?? '')}">
       </label>
       <label class="acting-birth-field">생년월일
-        <input name="actingStaffBirth" type="text" maxlength="6" inputmode="numeric" placeholder="000000" value="">
+        <input name="actingStaffBirth" type="text" maxlength="6" inputmode="numeric" placeholder="000000" value="${escapeAttr(draft.actingStaffBirth ?? '')}">
       </label>
     `;
 
     els.campEditor.innerHTML = `
       <form class="camp-form" data-mode="${mode}">
         <label>기수
-          <input name="generation" type="number" min="1" value="${escapeAttr(camp?.generation || nextGeneration())}">
+          <input name="generation" type="number" min="1" value="${escapeAttr(draft.generation ?? camp?.generation ?? nextGeneration())}">
         </label>
         <label>국가
           <input name="country" list="countryDatalist" value="${escapeAttr(country.ko)} / ${escapeAttr(country.en)}">
         </label>
         <label>선교 시작일
-          <input name="missionStartDate" type="date" value="${escapeAttr(camp?.missionStartDate || '')}">
+          <input name="missionStartDate" type="date" value="${escapeAttr(draft.missionStartDate ?? camp?.missionStartDate ?? '')}">
         </label>
         <label>선교 종료일
-          <input name="missionEndDate" type="date" value="${escapeAttr(camp?.missionEndDate || '')}">
+          <input name="missionEndDate" type="date" value="${escapeAttr(draft.missionEndDate ?? camp?.missionEndDate ?? '')}">
         </label>
         <label>캠프 시작일
-          <input name="campStartDate" type="date" value="${escapeAttr(camp?.campStartDate || todayIso())}">
+          <input name="campStartDate" type="date" value="${escapeAttr(draft.campStartDate ?? camp?.campStartDate ?? todayIso())}">
         </label>
         <label>캠프 일수
-          <input name="campDays" type="number" min="1" max="12" value="${escapeAttr(camp?.campDays || 4)}">
+          <input name="campDays" type="number" min="1" max="12" value="${escapeAttr(draft.campDays ?? camp?.campDays ?? 4)}">
         </label>
         ${staffFields}
         <label class="language-field">언어
@@ -854,6 +857,7 @@
     }
 
     if (action === 'remove-language') {
+      state.campFormDraft = readCampFormDraft(event.target.closest('form'));
       const chip = event.target.closest('.language-chip');
       state.formLanguages = orderLanguages(state.formLanguages.filter((code) => code !== chip.dataset.code));
       renderCampEditor(els.campEditor.querySelector('form').dataset.mode);
@@ -861,11 +865,13 @@
     }
 
     if (action === 'add-language') {
+      state.campFormDraft = readCampFormDraft(event.target.closest('form'));
       openLanguagePickerModal(els.campEditor.querySelector('form').dataset.mode);
       return;
     }
 
     if (action === 'add-recommended-language') {
+      state.campFormDraft = readCampFormDraft(event.target.closest('form'));
       state.formLanguages = orderLanguages([...state.formLanguages, event.target.dataset.code]);
       renderCampEditor(els.campEditor.querySelector('form').dataset.mode);
       return;
@@ -878,12 +884,43 @@
 
   function onCampEditorChange(event) {
     if (event.target.name === 'country') {
-      const country = parseCountryInput(event.target.value);
-      if (country) {
-        state.formLanguages = orderLanguages(['ko', ...country.languages, 'en']);
-        renderCampEditor(els.campEditor.querySelector('form').dataset.mode);
-      }
+      updateCampEditorCountry(event.target);
     }
+  }
+
+  function onCampEditorInput(event) {
+    if (event.target.name === 'country') {
+      updateCampEditorCountry(event.target);
+    }
+  }
+
+  function updateCampEditorCountry(input) {
+    const country = parseCountryInput(input.value);
+    if (!country || country.code === state.formCountryCode) return;
+    const form = input.closest('form');
+    state.campFormDraft = {
+      ...readCampFormDraft(form),
+      countryCode: country.code,
+    };
+    state.formCountryCode = country.code;
+    state.formLanguages = orderLanguages(['ko', ...country.languages, 'en']);
+    renderCampEditor(form.dataset.mode);
+  }
+
+  function readCampFormDraft(form) {
+    if (!form) return {};
+    const formData = new FormData(form);
+    const country = parseCountryInput(formData.get('country')) || getCountry(state.formCountryCode) || seed.COUNTRIES[0];
+    return {
+      generation: String(formData.get('generation') || ''),
+      countryCode: country.code,
+      missionStartDate: String(formData.get('missionStartDate') || ''),
+      missionEndDate: String(formData.get('missionEndDate') || ''),
+      campStartDate: String(formData.get('campStartDate') || ''),
+      campDays: String(formData.get('campDays') || ''),
+      actingStaffName: String(formData.get('actingStaffName') || ''),
+      actingStaffBirth: String(formData.get('actingStaffBirth') || ''),
+    };
   }
 
   function openLanguagePickerModal(mode) {
@@ -955,7 +992,7 @@
     const form = event.currentTarget;
     const mode = form.dataset.mode;
     const formData = new FormData(form);
-    const country = parseCountryInput(formData.get('country')) || seed.COUNTRIES[0];
+    const country = parseCountryInput(formData.get('country')) || getCountry(state.formCountryCode) || seed.COUNTRIES[0];
     const rawActingName = String(formData.get('actingStaffName') || '').trim();
     const rawActingBirth = String(formData.get('actingStaffBirth') || '').replace(/\D/g, '').slice(0, 6);
     let actingName = rawActingName;
@@ -2303,7 +2340,6 @@
         ${jordanExportPanelHtml(declaration)}
       </div>
     `;
-    scheduleJordanClipboardWarm();
   }
 
   function jordanPageHtml(camp, lang, options = {}) {
@@ -2450,7 +2486,6 @@
   }
 
   function jordanExportPanelHtml(declaration) {
-    const clipboardReady = jordanClipboardReady();
     return `
       <div class="export-panel jordan-export-panel">
         <div class="export-group">
@@ -2461,7 +2496,6 @@
           </label>
         </div>
         <div class="export-group">
-          <button type="button" class="blue-button" data-action="copy-jordan" ${clipboardReady ? '' : 'disabled'}>${clipboardReady ? '클립보드 복사' : '이미지 준비중'}</button>
           <button type="button" class="blue-button" data-action="pdf-jordan">PDF 저장</button>
         </div>
       </div>
@@ -2470,7 +2504,6 @@
 
   function onJordanClick(event) {
     const action = event.target.closest('[data-action]')?.dataset.action;
-    if (action === 'copy-jordan') exportJordanClipboard();
     if (action === 'pdf-jordan') exportJordanPdf();
     const selectButton = event.target.closest('[data-jordan-select]');
     if (selectButton && state.editMode) {
@@ -2529,7 +2562,6 @@
       const node = els.jordanView.querySelector(`.jordan-editable[data-jordan-section="${section}"]`);
       if (node) node.setAttribute('style', jordanElementStyle(section, declaration.items[section]));
     }
-    scheduleJordanClipboardWarm();
   }
 
   function updateJordanItemValue(declaration, section, prop, value) {
@@ -2710,285 +2742,6 @@
     state.jordan.dragging = null;
     saveDatabase();
     renderJordanDeclaration();
-  }
-
-  async function exportJordanClipboard() {
-    const camp = currentCamp();
-    setJordanClipboardButtonBusy(true);
-    try {
-      await copyJordanPngBlob(camp, state.language, `${fileBaseName(camp)}-jordan-declaration.png`);
-    } catch (error) {
-      console.error(error);
-      notify('브라우저가 클립보드 복사를 막았습니다. PNG 저장으로 다시 시도해주세요.', 'error');
-    } finally {
-      setJordanClipboardButtonBusy(false);
-    }
-  }
-
-  async function copyJordanPngBlob(camp, lang, fallbackFilename) {
-    const key = jordanClipboardKey(camp, lang);
-    const blob = jordanClipboardCache.key === key ? jordanClipboardCache.blob : null;
-    if (!blob) {
-      warmJordanClipboardBlob();
-      notify('요단강선포문 이미지를 준비하고 있습니다. 버튼이 켜지면 다시 눌러주세요.');
-      return;
-    }
-    if (await writeJordanImageClipboard(blob)) {
-      notify('요단강선포문 이미지를 클립보드에 복사했습니다.');
-      return;
-    }
-    downloadBlob(blob, fallbackFilename);
-    notify('브라우저가 이미지 클립보드를 막아 PNG로 저장했습니다. HTTPS 주소에서 다시 누르면 이미지 복사가 됩니다.');
-  }
-
-  async function writeJordanImageClipboard(blob) {
-    if (!blob || !navigator.clipboard?.write || !window.ClipboardItem || !window.isSecureContext) return false;
-    try {
-      await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
-      return true;
-    } catch (error) {
-      console.warn(error);
-      return false;
-    }
-  }
-
-  function setJordanClipboardButtonBusy(isBusy) {
-    const button = els.jordanView?.querySelector('[data-action="copy-jordan"]');
-    if (!button) return;
-    if (isBusy) {
-      button.dataset.jordanBusy = 'true';
-    } else {
-      delete button.dataset.jordanBusy;
-    }
-    refreshJordanClipboardButton();
-  }
-
-  function refreshJordanClipboardButton() {
-    const button = els.jordanView?.querySelector('[data-action="copy-jordan"]');
-    if (!button) return;
-    const isBusy = button.dataset.jordanBusy === 'true';
-    const isReady = jordanClipboardReady();
-    button.disabled = isBusy || !isReady;
-    button.textContent = isBusy ? '복사중' : isReady ? '클립보드 복사' : '이미지 준비중';
-  }
-
-  function jordanClipboardReady(camp = currentCamp(), lang = state.language) {
-    if (!camp) return false;
-    const key = jordanClipboardKey(camp, lang);
-    return jordanClipboardCache.key === key && Boolean(jordanClipboardCache.blob);
-  }
-
-  function onJordanClipboardPrepare(event) {
-    if (!event.target.closest('[data-action="copy-jordan"]')) return;
-    warmJordanClipboardBlob();
-  }
-
-  function scheduleJordanClipboardWarm() {
-    clearTimeout(jordanClipboardWarmTimer);
-    jordanClipboardWarmTimer = setTimeout(() => warmJordanClipboardBlob(), 220);
-  }
-
-  function warmJordanClipboardBlob() {
-    if (state.view !== 'jordan') return;
-    const camp = currentCamp();
-    if (!camp) return;
-    const key = jordanClipboardKey(camp, state.language);
-    refreshJordanClipboardButton();
-    if (jordanClipboardCache.key === key && jordanClipboardCache.blob) return;
-    getJordanClipboardBlob(camp, state.language)
-      .then(() => {
-        if (state.view === 'jordan' && jordanClipboardCache.key === key) refreshJordanClipboardButton();
-      })
-      .catch((error) => {
-        console.warn(error);
-        refreshJordanClipboardButton();
-      });
-  }
-
-  function jordanClipboardKey(camp, lang) {
-    return JSON.stringify({
-      id: camp.id,
-      lang,
-      declaration: normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration()),
-    });
-  }
-
-  function getJordanClipboardBlob(camp, lang) {
-    const key = jordanClipboardKey(camp, lang);
-    if (jordanClipboardCache.key === key) {
-      if (jordanClipboardCache.blob) return Promise.resolve(jordanClipboardCache.blob);
-      if (jordanClipboardCache.pending) return jordanClipboardCache.pending;
-    }
-    const pending = createJordanClipboardBlob(camp, lang)
-      .then((blob) => {
-        if (jordanClipboardCache.key === key) {
-          jordanClipboardCache = { key, blob, dataUrl: '', pending: null };
-        }
-        return blob;
-      })
-      .catch((error) => {
-        if (jordanClipboardCache.key === key) {
-          jordanClipboardCache = { key: '', blob: null, dataUrl: '', pending: null };
-        }
-        throw error;
-      });
-    jordanClipboardCache = { key, blob: null, dataUrl: '', pending };
-    return pending;
-  }
-
-  async function createJordanClipboardBlob(camp, lang) {
-    try {
-      return await jordanPngBlob(camp, lang);
-    } catch (error) {
-      console.warn(error);
-      const canvas = els.jordanView?.querySelector('[data-jordan-canvas]');
-      if (canvas) return elementToPngBlob(canvas);
-      throw error;
-    }
-  }
-
-  async function jordanPngBlob(camp, lang) {
-    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
-    const scale = 2;
-    const canvas = document.createElement('canvas');
-    canvas.width = JORDAN_PAGE_WIDTH * scale;
-    canvas.height = JORDAN_PAGE_HEIGHT * scale;
-    const context = canvas.getContext('2d');
-    context.scale(scale, scale);
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, JORDAN_PAGE_WIDTH, JORDAN_PAGE_HEIGHT);
-
-    const background = await loadImage(jordanAssetUrl('assets/jordan-wave-sharp.png'));
-    context.save();
-    context.globalAlpha = declaration.background.opacity / 100;
-    context.filter = `saturate(${declaration.background.saturation}%) brightness(${declaration.background.brightness}%) contrast(${declaration.background.contrast}%)`;
-    drawImageCover(context, background, 0, 0, JORDAN_PAGE_WIDTH, JORDAN_PAGE_HEIGHT);
-    context.restore();
-
-    const gradient = context.createLinearGradient(0, 0, 0, JORDAN_PAGE_HEIGHT);
-    gradient.addColorStop(0, 'rgba(255,255,255,0.2)');
-    gradient.addColorStop(0.42, 'rgba(255,255,255,0.05)');
-    gradient.addColorStop(1, 'rgba(0,72,118,0.16)');
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, JORDAN_PAGE_WIDTH, JORDAN_PAGE_HEIGHT);
-
-    drawJordanTitle(context, declaration.items.title, declaration.mainTitle || "The King's\nFinance Camp");
-    drawJordanSubtitle(context, declaration.items.subtitle, jordanSubtitleText(declaration, lang));
-    drawJordanBodyBox(context, declaration.items.box, declaration.body || '');
-    const logo = await loadImage(jordanAssetUrl('assets/ncmn-logo-white.png'));
-    const logoItem = declaration.items.logo;
-    context.drawImage(logo, logoItem.x, logoItem.y, logoItem.width, jordanItemHeight('logo', logoItem));
-    return canvasToBlob(canvas);
-  }
-
-  function drawJordanTitle(context, item, text) {
-    context.save();
-    context.fillStyle = 'rgba(24,32,41,0.88)';
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.shadowColor = 'rgba(255,255,255,0.7)';
-    context.shadowBlur = 2;
-    context.shadowOffsetY = 1;
-    context.font = `italic ${Math.round(item.fontWeight || 500)} ${item.fontSize}px ${canvasFont(item.fontFamily)}`;
-    const lines = String(text || '').split('\n');
-    const lineHeight = item.fontSize * 1.25;
-    const startY = item.y + jordanItemHeight('title', item) / 2 - ((lines.length - 1) * lineHeight) / 2;
-    lines.forEach((line, index) => {
-      context.fillText(line, item.x + item.width / 2, startY + index * lineHeight, item.width);
-    });
-    context.restore();
-  }
-
-  function drawJordanSubtitle(context, item, text) {
-    context.save();
-    context.fillStyle = 'rgba(255,255,255,0.82)';
-    context.fillRect(item.x, item.y, item.width, jordanItemHeight('subtitle', item));
-    context.strokeStyle = 'rgba(255,255,255,0.95)';
-    context.lineWidth = 4;
-    context.beginPath();
-    context.moveTo(item.x, item.y + jordanItemHeight('subtitle', item) - 2);
-    context.lineTo(item.x + item.width, item.y + jordanItemHeight('subtitle', item) - 2);
-    context.stroke();
-    context.fillStyle = '#428dbd';
-    context.font = `${Math.round(item.fontWeight || 600)} ${item.fontSize}px ${canvasFont(item.fontFamily)}`;
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillText(text, item.x + item.width / 2, item.y + jordanItemHeight('subtitle', item) / 2, item.width - 8);
-    context.restore();
-  }
-
-  function drawJordanBodyBox(context, item, text) {
-    context.save();
-    roundedRect(context, item.x, item.y, item.width, item.height, item.radius || 24);
-    context.fillStyle = `rgba(255,255,255,${(Number(item.opacity) || 84) / 100})`;
-    context.fill();
-    context.fillStyle = '#152636';
-    context.font = '19px Arial';
-    context.textAlign = 'left';
-    context.textBaseline = 'top';
-    const lines = wrapCanvasText(context, text, item.width - 76);
-    lines.slice(0, 24).forEach((line, index) => {
-      context.fillText(line, item.x + 38, item.y + 34 + index * 33);
-    });
-    context.restore();
-  }
-
-  function drawImageCover(context, image, x, y, width, height) {
-    const scale = Math.max(width / image.width, height / image.height);
-    const drawWidth = image.width * scale;
-    const drawHeight = image.height * scale;
-    context.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
-  }
-
-  function roundedRect(context, x, y, width, height, radius) {
-    const safeRadius = Math.min(radius, width / 2, height / 2);
-    context.beginPath();
-    context.moveTo(x + safeRadius, y);
-    context.lineTo(x + width - safeRadius, y);
-    context.quadraticCurveTo(x + width, y, x + width, y + safeRadius);
-    context.lineTo(x + width, y + height - safeRadius);
-    context.quadraticCurveTo(x + width, y + height, x + width - safeRadius, y + height);
-    context.lineTo(x + safeRadius, y + height);
-    context.quadraticCurveTo(x, y + height, x, y + height - safeRadius);
-    context.lineTo(x, y + safeRadius);
-    context.quadraticCurveTo(x, y, x + safeRadius, y);
-  }
-
-  function wrapCanvasText(context, text, maxWidth) {
-    const output = [];
-    String(text || '').split('\n').forEach((paragraph) => {
-      const words = paragraph.split(/\s+/).filter(Boolean);
-      if (!words.length) {
-        output.push('');
-        return;
-      }
-      let line = '';
-      words.forEach((word) => {
-        const next = line ? `${line} ${word}` : word;
-        if (context.measureText(next).width > maxWidth && line) {
-          output.push(line);
-          line = word;
-        } else {
-          line = next;
-        }
-      });
-      output.push(line);
-    });
-    return output;
-  }
-
-  function canvasFont(value) {
-    const font = JORDAN_FONTS.includes(value) ? value : 'Arial';
-    return font.includes(' ') ? `"${font}"` : font;
-  }
-
-  function loadImage(src) {
-    return new Promise((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = reject;
-      image.src = src;
-    });
   }
 
   function exportJordanPdf() {
@@ -5783,21 +5536,37 @@
   }
 
   function dayLabel(dayNumber, lang = state.language) {
+    const baseLang = String(lang || '').split('-')[0];
+    const pattern = seed.TRANSLATIONS[lang]?.dayPattern || seed.TRANSLATIONS[baseLang]?.dayPattern;
+    if (pattern?.includes('{n}')) return pattern.replace('{n}', String(dayNumber));
     const base = t('dayLabel', lang);
-    if (lang === 'en') return `Day ${dayNumber}`;
-    if (lang === 'pt') return `Dia ${dayNumber}`;
-    if (lang === 'es') return `Día ${dayNumber}`;
+    if (lang === 'ko' || lang === 'ja') return `${dayNumber}${base}`;
+    if (lang === 'zh' || lang === 'zh-TW') return `第${dayNumber}${base}`;
     if (lang === 'th') return `วันที่ ${dayNumber}`;
-    if (['fr', 'de', 'id', 'vi', 'ru', 'ar', 'hi', 'tr', 'tl', 'sw', 'ja', 'zh', 'zh-TW'].includes(lang)) return `${base} ${dayNumber}`;
-    return `${dayNumber}${base}`;
+    if (lang === 'tr') return `${dayNumber}. ${base}`;
+    if (lang === 'uz') return `${dayNumber}-${String(base).toLowerCase()}`;
+    return `${base} ${dayNumber}`;
   }
 
   function scheduleDayDateLabel(camp, dayIndex, lang = state.language) {
     const base = new Date(`${camp.campStartDate || todayIso()}T00:00:00`);
     if (Number.isNaN(base.getTime())) return '';
     base.setDate(base.getDate() + dayIndex);
+    const baseLang = String(lang || '').split('-')[0];
+    const format = seed.DATE_FORMATS?.[lang] || seed.DATE_FORMATS?.[baseLang];
+    if (format) {
+      const localizedNumber = (value) => String(value).split('')
+        .map((digit) => format.digits[Number(digit)] ?? digit)
+        .join('');
+      return format.pattern
+        .replace('{year}', localizedNumber(base.getFullYear()))
+        .replace('{month}', format.months[base.getMonth()] || localizedNumber(base.getMonth() + 1))
+        .replace('{day}', localizedNumber(base.getDate()))
+        .replace('{weekday}', format.weekdays[base.getDay()] || '');
+    }
     try {
       return new Intl.DateTimeFormat(lang || 'en', {
+        calendar: 'gregory',
         year: 'numeric',
         month: 'long',
         day: 'numeric',
@@ -5862,7 +5631,15 @@
 
   function parseCountryInput(value) {
     const raw = String(value || '').trim();
-    return seed.COUNTRIES.find((country) => raw === `${country.ko} / ${country.en}` || raw === country.ko || raw === country.en);
+    const lowered = raw.toLowerCase();
+    const uppered = raw.toUpperCase();
+    return seed.COUNTRIES.find((country) => (
+      raw === `${country.ko} / ${country.en}` ||
+      raw === country.ko ||
+      raw === country.en ||
+      lowered === country.en.toLowerCase() ||
+      uppered === country.code
+    ));
   }
 
   function parseLanguageInput(value) {
