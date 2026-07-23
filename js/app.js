@@ -2496,6 +2496,7 @@
           </label>
         </div>
         <div class="export-group">
+          <button type="button" class="blue-button" data-action="copy-jordan">클립보드 복사</button>
           <button type="button" class="blue-button" data-action="pdf-jordan">PDF 저장</button>
         </div>
       </div>
@@ -2504,7 +2505,14 @@
 
   function onJordanClick(event) {
     const action = event.target.closest('[data-action]')?.dataset.action;
-    if (action === 'pdf-jordan') exportJordanPdf();
+    if (action === 'copy-jordan') {
+      exportJordanClipboard();
+      return;
+    }
+    if (action === 'pdf-jordan') {
+      exportJordanPdf();
+      return;
+    }
     const selectButton = event.target.closest('[data-jordan-select]');
     if (selectButton && state.editMode) {
       setJordanSelected(selectButton.dataset.jordanSelect, true);
@@ -2742,6 +2750,22 @@
     state.jordan.dragging = null;
     saveDatabase();
     renderJordanDeclaration();
+  }
+
+  async function exportJordanClipboard() {
+    const camp = currentCamp();
+    const wrapper = document.createElement('div');
+    wrapper.className = 'export-compose jordan-export-compose clipboard';
+    wrapper.innerHTML = jordanPageHtml(camp, state.language, { staticExport: true });
+    try {
+      await withTemporaryExportElement(wrapper, async (element) => {
+        await waitForElementImages(element);
+        await copyElementImage(element, `${fileBaseName(camp)}-jordan-${languageFilePart(state.language)}.png`);
+      });
+    } catch (error) {
+      console.error(error);
+      notify('요단강선포문 이미지 복사에 실패했습니다.', 'error');
+    }
   }
 
   function exportJordanPdf() {
@@ -4816,6 +4840,38 @@
 
   function waitFrame() {
     return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  async function waitForElementImages(element) {
+    const imagePromises = Array.from(element.querySelectorAll('img')).map((image) => {
+      if (image.complete && image.naturalWidth) return Promise.resolve();
+      if (image.decode) return image.decode().catch(() => undefined);
+      return new Promise((resolve) => {
+        image.addEventListener('load', resolve, { once: true });
+        image.addEventListener('error', resolve, { once: true });
+      });
+    });
+    const backgroundUrls = new Set();
+    element.querySelectorAll('*').forEach((node) => {
+      const background = getComputedStyle(node).backgroundImage || '';
+      const matches = background.matchAll(/url\(["']?([^"')]+)["']?\)/g);
+      for (const match of matches) {
+        if (match[1]) backgroundUrls.add(match[1]);
+      }
+    });
+    backgroundUrls.forEach((url) => imagePromises.push(loadImageUrl(url)));
+    await Promise.all(imagePromises);
+    await waitFrame();
+  }
+
+  function loadImageUrl(url) {
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.onload = resolve;
+      image.onerror = resolve;
+      image.src = url;
+      if (image.complete) resolve();
+    });
   }
 
   function languageFilePart(lang) {
