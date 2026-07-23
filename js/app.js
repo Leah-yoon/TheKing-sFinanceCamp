@@ -26,10 +26,19 @@
       fillDrag: null,
       contextPoint: { x: 120, y: 120 },
     },
+    jordan: {
+      selected: 'box',
+      dragging: null,
+    },
   };
 
   const els = {};
   let scheduleCanvasObserver = null;
+  let jordanClipboardWarmTimer = null;
+  let jordanClipboardCache = { key: '', blob: null, dataUrl: '', pending: null };
+  const JORDAN_PAGE_WIDTH = 640;
+  const JORDAN_PAGE_HEIGHT = 880;
+  const JORDAN_FONTS = ['Arial', 'Georgia', 'Times New Roman', 'Trebuchet MS', 'Malgun Gothic'];
 
   document.addEventListener('DOMContentLoaded', init);
 
@@ -60,6 +69,7 @@
       scheduleView: document.getElementById('scheduleView'),
       reportView: document.getElementById('reportView'),
       seatingView: document.getElementById('seatingView'),
+      jordanView: document.getElementById('jordanView'),
       modalLayer: document.getElementById('modalLayer'),
       contextMenu: document.getElementById('contextMenu'),
       printArea: document.getElementById('printArea'),
@@ -148,6 +158,14 @@
     els.seatingView.addEventListener('dblclick', onSeatingDoubleClick);
     els.seatingView.addEventListener('contextmenu', onSeatingContextMenu);
 
+    els.jordanView.addEventListener('click', onJordanClick);
+    els.jordanView.addEventListener('change', onJordanChange);
+    els.jordanView.addEventListener('input', onJordanInput);
+    els.jordanView.addEventListener('contextmenu', onJordanContextMenu);
+    els.jordanView.addEventListener('pointerover', onJordanClipboardPrepare);
+    els.jordanView.addEventListener('focusin', onJordanClipboardPrepare);
+    els.jordanView.addEventListener('mousedown', onJordanMouseDown);
+
     document.addEventListener('click', (event) => {
       if (!event.target.closest('.context-menu')) hideContextMenu();
     });
@@ -168,6 +186,8 @@
         state.seating.fillDrag = null;
       }
     });
+    document.addEventListener('mousemove', onJordanDocumentMouseMove);
+    document.addEventListener('mouseup', onJordanDocumentMouseUp);
 
     window.addEventListener('afterprint', () => {
       document.body.classList.remove('is-printing');
@@ -257,6 +277,7 @@
     migrateReport(camp.report);
     camp.seating = camp.seating || createDefaultSeating();
     migrateSeating(camp.seating);
+    camp.jordanDeclaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
   }
 
   function createCampFromSeed(seedCamp) {
@@ -276,6 +297,7 @@
       schedule: createDefaultSchedule(seedCamp.campDays),
       report: createDefaultReport(),
       seating: createDefaultSeating(),
+      jordanDeclaration: createDefaultJordanDeclaration(),
     };
   }
 
@@ -526,6 +548,61 @@
     };
   }
 
+  function createDefaultJordanDeclaration() {
+    return {
+      title: '요단강선포문',
+      mainTitle: "The King's\nFinance Camp",
+      subtitleMode: 'auto',
+      subtitleText: '',
+      subtitleOverrides: {},
+      body: '',
+      logoSize: 120,
+      pdfPerPage: 1,
+      backgroundPresetVersion: 2,
+      background: {
+        saturation: 140,
+        brightness: 105,
+        contrast: 90,
+        opacity: 50,
+      },
+      items: {
+        title: { x: 70, y: 36, width: 500, height: 132, fontSize: 50, fontWeight: 500, fontFamily: 'Arial' },
+        subtitle: { x: 205, y: 180, width: 230, height: 42, fontSize: 27, fontWeight: 600, fontFamily: 'Arial' },
+        box: { x: 52, y: 242, width: 536, height: 536, opacity: 84, radius: 24 },
+        logo: { x: 260, y: 805, width: 120, height: 43 },
+      },
+    };
+  }
+
+  function normalizeJordanDeclaration(declaration) {
+    const defaults = createDefaultJordanDeclaration();
+    const next = declaration || {};
+    next.title = next.title || defaults.title;
+    next.mainTitle = next.mainTitle || defaults.mainTitle;
+    next.subtitleMode = ['auto', 'custom'].includes(next.subtitleMode) ? next.subtitleMode : defaults.subtitleMode;
+    next.subtitleText = next.subtitleText || '';
+    next.subtitleOverrides = next.subtitleOverrides || {};
+    next.body = next.body || '';
+    next.logoSize = clamp(Number(next.logoSize) || defaults.logoSize, 70, 240);
+    next.pdfPerPage = [1, 2, 4].includes(Number(next.pdfPerPage)) ? Number(next.pdfPerPage) : defaults.pdfPerPage;
+    next.background = next.backgroundPresetVersion === defaults.backgroundPresetVersion
+      ? { ...defaults.background, ...(next.background || {}) }
+      : { ...defaults.background };
+    next.backgroundPresetVersion = defaults.backgroundPresetVersion;
+    next.background.saturation = clamp(Number(next.background.saturation) || defaults.background.saturation, 0, 220);
+    next.background.brightness = clamp(Number(next.background.brightness) || defaults.background.brightness, 40, 170);
+    next.background.contrast = clamp(Number(next.background.contrast) || defaults.background.contrast, 40, 190);
+    next.background.opacity = clamp(Number(next.background.opacity) || defaults.background.opacity, 20, 100);
+    next.items = { ...defaults.items, ...(next.items || {}) };
+    Object.keys(defaults.items).forEach((key) => {
+      next.items[key] = { ...defaults.items[key], ...(next.items[key] || {}) };
+    });
+    next.items.logo.width = clamp(Number(next.items.logo.width) || next.logoSize, 70, 240);
+    next.items.logo.height = Math.round(next.items.logo.width * 0.358);
+    next.logoSize = next.items.logo.width;
+    return next;
+  }
+
   function migrateSeating(seating) {
     seating.activeLayoutId = seating.activeLayoutId || seating.layouts?.[0]?.id || '';
     seating.layouts = Array.isArray(seating.layouts) && seating.layouts.length ? seating.layouts : createDefaultSeating().layouts;
@@ -560,7 +637,7 @@
     document.querySelectorAll('.menu-tab').forEach((button) => {
       button.classList.toggle('is-active', button.dataset.view === state.view);
     });
-    [els.scheduleView, els.reportView, els.seatingView].forEach((view) => view.classList.remove('is-active'));
+    [els.scheduleView, els.reportView, els.seatingView, els.jordanView].forEach((view) => view.classList.remove('is-active'));
     if (state.view === 'schedule') {
       els.scheduleView.classList.add('is-active');
       renderSchedule();
@@ -572,6 +649,10 @@
     if (state.view === 'seating') {
       els.seatingView.classList.add('is-active');
       renderSeating();
+    }
+    if (state.view === 'jordan') {
+      els.jordanView.classList.add('is-active');
+      renderJordanDeclaration();
     }
   }
 
@@ -907,6 +988,7 @@
         schedule: createDefaultSchedule(Number(formData.get('campDays')) || 4),
         report: createDefaultReport(),
         seating: createDefaultSeating(),
+        jordanDeclaration: createDefaultJordanDeclaration(),
       };
       state.db.camps.push(camp);
       selectCamp(camp.id, false);
@@ -2204,6 +2286,846 @@
         </div>
       </div>
     `;
+  }
+
+  function renderJordanDeclaration() {
+    const camp = currentCamp();
+    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+    camp.jordanDeclaration = declaration;
+    els.jordanView.innerHTML = `
+      <div class="jordan-shell">
+        <div class="jordan-layout ${state.editMode ? 'has-sidebar' : ''}">
+          <div class="jordan-canvas-wrap">
+            ${jordanPageHtml(camp, state.language, { editable: state.editMode })}
+          </div>
+          ${state.editMode ? jordanEditorHtml(declaration) : ''}
+        </div>
+        ${jordanExportPanelHtml(declaration)}
+      </div>
+    `;
+    scheduleJordanClipboardWarm();
+  }
+
+  function jordanPageHtml(camp, lang, options = {}) {
+    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+    const editable = options.editable && state.editMode;
+    const selected = editable ? state.jordan.selected : '';
+    const title = declaration.mainTitle || "The King's\nFinance Camp";
+    const subtitle = jordanSubtitleText(declaration, lang);
+    return `
+      <article class="jordan-page ${options.staticExport ? 'jordan-page-export' : ''}" data-jordan-canvas style="${jordanCanvasVars(declaration)}">
+        <div class="jordan-bg" aria-hidden="true"></div>
+        <div class="${jordanElementClass('title', selected, editable)}" data-jordan-section="title" style="${jordanElementStyle('title', declaration.items.title)}">${jordanMultilineHtml(title)}${jordanResizeHandleHtml(editable)}</div>
+        <div class="${jordanElementClass('subtitle', selected, editable)}" data-jordan-section="subtitle" style="${jordanElementStyle('subtitle', declaration.items.subtitle)}">${escapeHtml(subtitle)}${jordanResizeHandleHtml(editable)}</div>
+        <div class="${jordanElementClass('box', selected, editable)}" data-jordan-section="box" style="${jordanElementStyle('box', declaration.items.box)}">
+          <div class="jordan-body">${escapeHtml(declaration.body || '')}</div>
+          ${jordanResizeHandleHtml(editable)}
+        </div>
+        <div class="${jordanElementClass('logo', selected, editable)}" data-jordan-section="logo" style="${jordanElementStyle('logo', declaration.items.logo)}">
+          <img class="jordan-logo" src="${escapeAttr(jordanAssetUrl('assets/ncmn-logo-white.png'))}" alt="NCMN">
+          ${jordanResizeHandleHtml(editable)}
+        </div>
+      </article>
+    `;
+  }
+
+  function jordanResizeHandleHtml(editable) {
+    return editable ? '<span class="jordan-resize-handle" data-jordan-resize="se" aria-hidden="true"></span>' : '';
+  }
+
+  function jordanElementClass(section, selected, editable) {
+    const names = ['jordan-editable', `jordan-${section === 'box' ? 'body-card' : section}`];
+    if (editable) names.push('is-editable');
+    if (selected === section) names.push('is-selected');
+    return names.join(' ');
+  }
+
+  function jordanCanvasVars(declaration) {
+    const background = declaration.background;
+    return [
+      `--jordan-bg-saturation:${background.saturation}%`,
+      `--jordan-bg-brightness:${background.brightness}%`,
+      `--jordan-bg-contrast:${background.contrast}%`,
+      `--jordan-bg-opacity:${background.opacity / 100}`,
+    ].join(';');
+  }
+
+  function jordanElementStyle(section, item) {
+    const base = [
+      `left:${Math.round(item.x)}px`,
+      `top:${Math.round(item.y)}px`,
+      `width:${Math.round(item.width)}px`,
+      `height:${Math.round(jordanItemHeight(section, item))}px`,
+    ];
+    if (section === 'title' || section === 'subtitle') {
+      base.push(`font-size:${Math.round(item.fontSize)}px`);
+      base.push(`font-weight:${Math.round(item.fontWeight || 500)}`);
+      base.push(`font-family:${cssString(item.fontFamily || 'Arial')}`);
+    }
+    if (section === 'box') {
+      base.push(`background:rgba(255,255,255,${(Number(item.opacity) || 84) / 100})`);
+      base.push(`border-radius:${Math.round(item.radius || 24)}px`);
+    }
+    return base.join(';');
+  }
+
+  function jordanItemHeight(section, item) {
+    if (section === 'logo') return Math.round((Number(item.width) || 120) * 0.358);
+    if (section === 'title') return Number(item.height) || Math.round((Number(item.fontSize) || 50) * 2.64);
+    if (section === 'subtitle') return Number(item.height) || Math.round((Number(item.fontSize) || 27) * 1.55);
+    return Number(item.height) || 536;
+  }
+
+  function jordanMultilineHtml(text) {
+    return escapeHtml(text || '').replace(/\n/g, '<br>');
+  }
+
+  function jordanSubtitleText(declaration, lang = state.language) {
+    return declaration.subtitleOverrides?.[lang]
+      || (declaration.subtitleMode === 'custom' && declaration.subtitleText
+      ? declaration.subtitleText
+      : jordanDeclarationTitle(lang));
+  }
+
+  function jordanAssetUrl(path) {
+    return new URL(path, location.href).href;
+  }
+
+  function jordanEditorHtml(declaration) {
+    return `
+      <aside class="jordan-editor" aria-label="요단강선포문 편집">
+        <section class="jordan-side-section">
+          <strong>배경</strong>
+          ${jordanRangeControl('채도', 'background', 'saturation', declaration.background.saturation, 0, 220, 5)}
+          ${jordanRangeControl('밝기', 'background', 'brightness', declaration.background.brightness, 40, 170, 5)}
+          ${jordanRangeControl('진하기', 'background', 'contrast', declaration.background.contrast, 40, 190, 5)}
+          ${jordanRangeControl('연하게', 'background', 'opacity', declaration.background.opacity, 20, 100, 5)}
+        </section>
+        ${jordanTextSectionHtml('title', "The King's Finance Camp", declaration.items.title)}
+        ${jordanTextSectionHtml('subtitle', '요단강선포문', declaration.items.subtitle)}
+        ${jordanBoxSectionHtml(declaration.items.box)}
+        ${jordanLogoSectionHtml(declaration.items.logo)}
+      </aside>
+    `;
+  }
+
+  function jordanTextSectionHtml(section, label, item) {
+    return `
+      <section class="jordan-side-section ${state.jordan.selected === section ? 'is-active' : ''}">
+        <button type="button" class="jordan-section-title" data-jordan-select="${section}">${escapeHtml(label)}</button>
+        ${jordanRangeControl('글자', section, 'fontSize', item.fontSize, 12, 90, 1)}
+        ${jordanRangeControl('굵기', section, 'fontWeight', item.fontWeight || 500, 300, 900, 100)}
+        <label>글꼴
+          <select data-jordan-section="${section}" data-jordan-prop="fontFamily">
+            ${JORDAN_FONTS.map((font) => optionHtml(font, font, font === item.fontFamily)).join('')}
+          </select>
+        </label>
+      </section>
+    `;
+  }
+
+  function jordanBoxSectionHtml(item) {
+    return `
+      <section class="jordan-side-section ${state.jordan.selected === 'box' ? 'is-active' : ''}">
+        <button type="button" class="jordan-section-title" data-jordan-select="box">흰 네모 박스</button>
+        ${jordanRangeControl('투명도', 'box', 'opacity', item.opacity, 20, 100, 5)}
+        ${jordanRangeControl('모서리', 'box', 'radius', item.radius, 0, 60, 1)}
+      </section>
+    `;
+  }
+
+  function jordanLogoSectionHtml(item) {
+    return `
+      <section class="jordan-side-section ${state.jordan.selected === 'logo' ? 'is-active' : ''}">
+        <button type="button" class="jordan-section-title" data-jordan-select="logo">로고</button>
+      </section>
+    `;
+  }
+
+  function jordanRangeControl(label, section, prop, value, min, max, step) {
+    const dataset = section === 'background'
+      ? `data-jordan-background="${prop}"`
+      : `data-jordan-section="${section}" data-jordan-prop="${prop}"`;
+    return `<label class="jordan-range-control"><span>${escapeHtml(label)}</span><input type="range" ${dataset} min="${min}" max="${max}" step="${step}" value="${Math.round(Number(value) || 0)}"><span class="jordan-range-value">${Math.round(Number(value) || 0)}</span></label>`;
+  }
+
+  function jordanExportPanelHtml(declaration) {
+    const clipboardReady = jordanClipboardReady();
+    return `
+      <div class="export-panel jordan-export-panel">
+        <div class="export-group">
+          <label>PDF 한 페이지
+            <select data-jordan-pdf-count>
+              ${[1, 2, 4].map((count) => optionHtml(count, `${count}개`, Number(declaration.pdfPerPage) === count)).join('')}
+            </select>
+          </label>
+        </div>
+        <div class="export-group">
+          <button type="button" class="blue-button" data-action="copy-jordan" ${clipboardReady ? '' : 'disabled'}>${clipboardReady ? '클립보드 복사' : '이미지 준비중'}</button>
+          <button type="button" class="blue-button" data-action="pdf-jordan">PDF 저장</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function onJordanClick(event) {
+    const action = event.target.closest('[data-action]')?.dataset.action;
+    if (action === 'copy-jordan') exportJordanClipboard();
+    if (action === 'pdf-jordan') exportJordanPdf();
+    const selectButton = event.target.closest('[data-jordan-select]');
+    if (selectButton && state.editMode) {
+      setJordanSelected(selectButton.dataset.jordanSelect, true);
+      return;
+    }
+    const sectionNode = event.target.closest('[data-jordan-section]');
+    if (sectionNode && state.editMode) setJordanSelected(sectionNode.dataset.jordanSection, false);
+  }
+
+  function onJordanChange(event) {
+    if (event.target.matches('[data-jordan-pdf-count]')) {
+      const camp = currentCamp();
+      camp.jordanDeclaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+      const count = Number(event.target.value) || 1;
+      camp.jordanDeclaration.pdfPerPage = [1, 2, 4].includes(count) ? count : 1;
+      saveDatabase();
+      return;
+    }
+    onJordanInput(event);
+  }
+
+  function onJordanInput(event) {
+    if (!state.editMode && !event.target.matches('[data-jordan-pdf-count]')) return;
+    const target = event.target;
+    const camp = currentCamp();
+    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+    camp.jordanDeclaration = declaration;
+    if (target.matches('[data-jordan-field="body"]')) {
+      declaration.body = target.value;
+    } else if (target.dataset.jordanBackground) {
+      declaration.background[target.dataset.jordanBackground] = Number(target.value) || 0;
+    } else if (target.dataset.jordanSection && target.dataset.jordanProp) {
+      updateJordanItemValue(declaration, target.dataset.jordanSection, target.dataset.jordanProp, target.value);
+      state.jordan.selected = target.dataset.jordanSection;
+      setJordanSelected(target.dataset.jordanSection, false);
+    } else {
+      return;
+    }
+    saveDatabase();
+    applyJordanLiveUpdate(declaration, target);
+  }
+
+  function applyJordanLiveUpdate(declaration, target) {
+    const valueLabel = target.closest('label')?.querySelector('.jordan-range-value');
+    if (valueLabel) valueLabel.textContent = Math.round(Number(target.value) || 0);
+    const canvas = els.jordanView.querySelector('[data-jordan-canvas]');
+    if (canvas) canvas.setAttribute('style', jordanCanvasVars(declaration));
+    if (target.matches('[data-jordan-field="body"]')) {
+      const body = els.jordanView.querySelector('.jordan-body');
+      if (body) body.textContent = declaration.body || '';
+      return;
+    }
+    if (target.dataset.jordanSection && target.dataset.jordanProp) {
+      const section = target.dataset.jordanSection;
+      const node = els.jordanView.querySelector(`.jordan-editable[data-jordan-section="${section}"]`);
+      if (node) node.setAttribute('style', jordanElementStyle(section, declaration.items[section]));
+    }
+    scheduleJordanClipboardWarm();
+  }
+
+  function updateJordanItemValue(declaration, section, prop, value) {
+    const item = declaration.items[section];
+    if (!item) return;
+    if (prop === 'fontFamily') {
+      item.fontFamily = value;
+      return;
+    }
+    const numeric = Number(value) || 0;
+    const bounds = {
+      x: [0, JORDAN_PAGE_WIDTH],
+      y: [0, JORDAN_PAGE_HEIGHT],
+      width: section === 'logo' ? [70, 240] : [60, JORDAN_PAGE_WIDTH],
+      height: [40, JORDAN_PAGE_HEIGHT],
+      fontSize: [12, 90],
+      fontWeight: [300, 900],
+      opacity: [20, 100],
+      radius: [0, 60],
+    }[prop] || [0, 1000];
+    item[prop] = clamp(numeric, bounds[0], bounds[1]);
+    if (section === 'logo' && prop === 'width') {
+      item.height = Math.round(item.width * 0.358);
+      declaration.logoSize = item.width;
+    }
+  }
+
+  function setJordanSelected(section, rerender) {
+    state.jordan.selected = section;
+    if (rerender) {
+      renderJordanDeclaration();
+      return;
+    }
+    els.jordanView.querySelectorAll('.jordan-editable').forEach((node) => {
+      node.classList.toggle('is-selected', node.dataset.jordanSection === section);
+    });
+  }
+
+  function onJordanContextMenu(event) {
+    if (!state.editMode) return;
+    const node = event.target.closest('[data-jordan-section="title"], [data-jordan-section="subtitle"]');
+    if (!node) return;
+    event.preventDefault();
+    const section = node.dataset.jordanSection;
+    state.jordan.selected = section;
+    const items = [
+      { label: '글자 변경', action: () => changeJordanText(section) },
+    ];
+    if (section === 'subtitle') {
+      items.push({ label: '현재 언어 번역으로 변경', action: () => setJordanSubtitleCustom(jordanDeclarationTitle(state.language)) });
+      items.push({ label: '번역 기본값 사용', action: () => resetJordanSubtitleTranslation() });
+    } else {
+      items.push({ label: '기본 문구 사용', action: () => resetJordanMainTitle() });
+    }
+    showContextMenu(event.clientX, event.clientY, items);
+  }
+
+  function changeJordanText(section) {
+    const camp = currentCamp();
+    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+    const current = section === 'title' ? declaration.mainTitle : jordanSubtitleText(declaration, state.language);
+    const next = window.prompt('글자를 입력하세요.', current);
+    if (next === null) return;
+    if (section === 'title') declaration.mainTitle = next;
+    if (section === 'subtitle') setJordanSubtitleValue(declaration, state.language, next);
+    camp.jordanDeclaration = declaration;
+    saveDatabase();
+    renderJordanDeclaration();
+  }
+
+  function setJordanSubtitleCustom(text) {
+    const camp = currentCamp();
+    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+    setJordanSubtitleValue(declaration, state.language, text);
+    camp.jordanDeclaration = declaration;
+    saveDatabase();
+    renderJordanDeclaration();
+  }
+
+  function setJordanSubtitleValue(declaration, lang, text) {
+    declaration.subtitleMode = 'auto';
+    declaration.subtitleText = '';
+    declaration.subtitleOverrides = declaration.subtitleOverrides || {};
+    declaration.subtitleOverrides[lang || 'ko'] = text;
+  }
+
+  function resetJordanSubtitleTranslation() {
+    const camp = currentCamp();
+    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+    declaration.subtitleMode = 'auto';
+    declaration.subtitleText = '';
+    if (declaration.subtitleOverrides) delete declaration.subtitleOverrides[state.language || 'ko'];
+    camp.jordanDeclaration = declaration;
+    saveDatabase();
+    renderJordanDeclaration();
+  }
+
+  function resetJordanMainTitle() {
+    const camp = currentCamp();
+    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+    declaration.mainTitle = createDefaultJordanDeclaration().mainTitle;
+    camp.jordanDeclaration = declaration;
+    saveDatabase();
+    renderJordanDeclaration();
+  }
+
+  function onJordanMouseDown(event) {
+    if (!state.editMode || event.button !== 0) return;
+    if (event.target.closest('input, textarea, select, button')) return;
+    const node = event.target.closest('[data-jordan-section]');
+    const canvas = event.target.closest('[data-jordan-canvas]');
+    if (!node || !canvas) return;
+    event.preventDefault();
+    const section = node.dataset.jordanSection;
+    const isResize = Boolean(event.target.closest('[data-jordan-resize]'));
+    const declaration = normalizeJordanDeclaration(currentCamp().jordanDeclaration || createDefaultJordanDeclaration());
+    const item = declaration.items[section];
+    const rect = canvas.getBoundingClientRect();
+    state.jordan.selected = section;
+    setJordanSelected(section, false);
+    state.jordan.dragging = {
+      mode: isResize ? 'resize' : 'move',
+      section,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: Number(item.x) || 0,
+      originY: Number(item.y) || 0,
+      originWidth: Number(item.width) || 120,
+      originHeight: jordanItemHeight(section, item),
+      scaleX: JORDAN_PAGE_WIDTH / rect.width,
+      scaleY: JORDAN_PAGE_HEIGHT / rect.height,
+    };
+  }
+
+  function onJordanDocumentMouseMove(event) {
+    const drag = state.jordan.dragging;
+    if (!drag) return;
+    const declaration = normalizeJordanDeclaration(currentCamp().jordanDeclaration || createDefaultJordanDeclaration());
+    const item = declaration.items[drag.section];
+    if (!item) return;
+    const dx = (event.clientX - drag.startX) * drag.scaleX;
+    const dy = (event.clientY - drag.startY) * drag.scaleY;
+    if (drag.mode === 'resize') {
+      resizeJordanItem(declaration, drag.section, drag.originWidth + dx, drag.originHeight + dy);
+    } else {
+      const width = Number(item.width) || 120;
+      const height = jordanItemHeight(drag.section, item);
+      item.x = clamp(Math.round(drag.originX + dx), 0, Math.max(0, JORDAN_PAGE_WIDTH - width));
+      item.y = clamp(Math.round(drag.originY + dy), 0, Math.max(0, JORDAN_PAGE_HEIGHT - height));
+    }
+    currentCamp().jordanDeclaration = declaration;
+    const node = els.jordanView.querySelector(`[data-jordan-section="${drag.section}"]`);
+    if (node) node.setAttribute('style', jordanElementStyle(drag.section, item));
+  }
+
+  function resizeJordanItem(declaration, section, nextWidth, nextHeight) {
+    const item = declaration.items[section];
+    if (!item) return;
+    const min = {
+      title: { width: 120, height: 50 },
+      subtitle: { width: 120, height: 34 },
+      box: { width: 140, height: 140 },
+      logo: { width: 70, height: 25 },
+    }[section] || { width: 80, height: 40 };
+    const maxWidth = Math.max(min.width, JORDAN_PAGE_WIDTH - (Number(item.x) || 0));
+    const maxHeight = Math.max(min.height, JORDAN_PAGE_HEIGHT - (Number(item.y) || 0));
+    item.width = clamp(Math.round(nextWidth), min.width, section === 'logo' ? Math.min(240, maxWidth) : maxWidth);
+    if (section === 'logo') {
+      item.height = Math.round(item.width * 0.358);
+      declaration.logoSize = item.width;
+      return;
+    }
+    item.height = clamp(Math.round(nextHeight), min.height, maxHeight);
+  }
+
+  function onJordanDocumentMouseUp() {
+    if (!state.jordan.dragging) return;
+    state.jordan.dragging = null;
+    saveDatabase();
+    renderJordanDeclaration();
+  }
+
+  async function exportJordanClipboard() {
+    const camp = currentCamp();
+    setJordanClipboardButtonBusy(true);
+    try {
+      await copyJordanPngBlob(camp, state.language, `${fileBaseName(camp)}-jordan-declaration.png`);
+    } catch (error) {
+      console.error(error);
+      notify('브라우저가 클립보드 복사를 막았습니다. PNG 저장으로 다시 시도해주세요.', 'error');
+    } finally {
+      setJordanClipboardButtonBusy(false);
+    }
+  }
+
+  async function copyJordanPngBlob(camp, lang, fallbackFilename) {
+    const key = jordanClipboardKey(camp, lang);
+    const blob = jordanClipboardCache.key === key ? jordanClipboardCache.blob : null;
+    if (!blob) {
+      warmJordanClipboardBlob();
+      notify('요단강선포문 이미지를 준비하고 있습니다. 버튼이 켜지면 다시 눌러주세요.');
+      return;
+    }
+    if (await writeJordanImageClipboard(blob)) {
+      notify('요단강선포문 이미지를 클립보드에 복사했습니다.');
+      return;
+    }
+    downloadBlob(blob, fallbackFilename);
+    notify('브라우저가 이미지 클립보드를 막아 PNG로 저장했습니다. HTTPS 주소에서 다시 누르면 이미지 복사가 됩니다.');
+  }
+
+  async function writeJordanImageClipboard(blob) {
+    if (!blob || !navigator.clipboard?.write || !window.ClipboardItem || !window.isSecureContext) return false;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
+      return true;
+    } catch (error) {
+      console.warn(error);
+      return false;
+    }
+  }
+
+  function setJordanClipboardButtonBusy(isBusy) {
+    const button = els.jordanView?.querySelector('[data-action="copy-jordan"]');
+    if (!button) return;
+    if (isBusy) {
+      button.dataset.jordanBusy = 'true';
+    } else {
+      delete button.dataset.jordanBusy;
+    }
+    refreshJordanClipboardButton();
+  }
+
+  function refreshJordanClipboardButton() {
+    const button = els.jordanView?.querySelector('[data-action="copy-jordan"]');
+    if (!button) return;
+    const isBusy = button.dataset.jordanBusy === 'true';
+    const isReady = jordanClipboardReady();
+    button.disabled = isBusy || !isReady;
+    button.textContent = isBusy ? '복사중' : isReady ? '클립보드 복사' : '이미지 준비중';
+  }
+
+  function jordanClipboardReady(camp = currentCamp(), lang = state.language) {
+    if (!camp) return false;
+    const key = jordanClipboardKey(camp, lang);
+    return jordanClipboardCache.key === key && Boolean(jordanClipboardCache.blob);
+  }
+
+  function onJordanClipboardPrepare(event) {
+    if (!event.target.closest('[data-action="copy-jordan"]')) return;
+    warmJordanClipboardBlob();
+  }
+
+  function scheduleJordanClipboardWarm() {
+    clearTimeout(jordanClipboardWarmTimer);
+    jordanClipboardWarmTimer = setTimeout(() => warmJordanClipboardBlob(), 220);
+  }
+
+  function warmJordanClipboardBlob() {
+    if (state.view !== 'jordan') return;
+    const camp = currentCamp();
+    if (!camp) return;
+    const key = jordanClipboardKey(camp, state.language);
+    refreshJordanClipboardButton();
+    if (jordanClipboardCache.key === key && jordanClipboardCache.blob) return;
+    getJordanClipboardBlob(camp, state.language)
+      .then(() => {
+        if (state.view === 'jordan' && jordanClipboardCache.key === key) refreshJordanClipboardButton();
+      })
+      .catch((error) => {
+        console.warn(error);
+        refreshJordanClipboardButton();
+      });
+  }
+
+  function jordanClipboardKey(camp, lang) {
+    return JSON.stringify({
+      id: camp.id,
+      lang,
+      declaration: normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration()),
+    });
+  }
+
+  function getJordanClipboardBlob(camp, lang) {
+    const key = jordanClipboardKey(camp, lang);
+    if (jordanClipboardCache.key === key) {
+      if (jordanClipboardCache.blob) return Promise.resolve(jordanClipboardCache.blob);
+      if (jordanClipboardCache.pending) return jordanClipboardCache.pending;
+    }
+    const pending = createJordanClipboardBlob(camp, lang)
+      .then((blob) => {
+        if (jordanClipboardCache.key === key) {
+          jordanClipboardCache = { key, blob, dataUrl: '', pending: null };
+        }
+        return blob;
+      })
+      .catch((error) => {
+        if (jordanClipboardCache.key === key) {
+          jordanClipboardCache = { key: '', blob: null, dataUrl: '', pending: null };
+        }
+        throw error;
+      });
+    jordanClipboardCache = { key, blob: null, dataUrl: '', pending };
+    return pending;
+  }
+
+  async function createJordanClipboardBlob(camp, lang) {
+    try {
+      return await jordanPngBlob(camp, lang);
+    } catch (error) {
+      console.warn(error);
+      const canvas = els.jordanView?.querySelector('[data-jordan-canvas]');
+      if (canvas) return elementToPngBlob(canvas);
+      throw error;
+    }
+  }
+
+  async function jordanPngBlob(camp, lang) {
+    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = JORDAN_PAGE_WIDTH * scale;
+    canvas.height = JORDAN_PAGE_HEIGHT * scale;
+    const context = canvas.getContext('2d');
+    context.scale(scale, scale);
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, JORDAN_PAGE_WIDTH, JORDAN_PAGE_HEIGHT);
+
+    const background = await loadImage(jordanAssetUrl('assets/jordan-wave-sharp.png'));
+    context.save();
+    context.globalAlpha = declaration.background.opacity / 100;
+    context.filter = `saturate(${declaration.background.saturation}%) brightness(${declaration.background.brightness}%) contrast(${declaration.background.contrast}%)`;
+    drawImageCover(context, background, 0, 0, JORDAN_PAGE_WIDTH, JORDAN_PAGE_HEIGHT);
+    context.restore();
+
+    const gradient = context.createLinearGradient(0, 0, 0, JORDAN_PAGE_HEIGHT);
+    gradient.addColorStop(0, 'rgba(255,255,255,0.2)');
+    gradient.addColorStop(0.42, 'rgba(255,255,255,0.05)');
+    gradient.addColorStop(1, 'rgba(0,72,118,0.16)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, JORDAN_PAGE_WIDTH, JORDAN_PAGE_HEIGHT);
+
+    drawJordanTitle(context, declaration.items.title, declaration.mainTitle || "The King's\nFinance Camp");
+    drawJordanSubtitle(context, declaration.items.subtitle, jordanSubtitleText(declaration, lang));
+    drawJordanBodyBox(context, declaration.items.box, declaration.body || '');
+    const logo = await loadImage(jordanAssetUrl('assets/ncmn-logo-white.png'));
+    const logoItem = declaration.items.logo;
+    context.drawImage(logo, logoItem.x, logoItem.y, logoItem.width, jordanItemHeight('logo', logoItem));
+    return canvasToBlob(canvas);
+  }
+
+  function drawJordanTitle(context, item, text) {
+    context.save();
+    context.fillStyle = 'rgba(24,32,41,0.88)';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.shadowColor = 'rgba(255,255,255,0.7)';
+    context.shadowBlur = 2;
+    context.shadowOffsetY = 1;
+    context.font = `italic ${Math.round(item.fontWeight || 500)} ${item.fontSize}px ${canvasFont(item.fontFamily)}`;
+    const lines = String(text || '').split('\n');
+    const lineHeight = item.fontSize * 1.25;
+    const startY = item.y + jordanItemHeight('title', item) / 2 - ((lines.length - 1) * lineHeight) / 2;
+    lines.forEach((line, index) => {
+      context.fillText(line, item.x + item.width / 2, startY + index * lineHeight, item.width);
+    });
+    context.restore();
+  }
+
+  function drawJordanSubtitle(context, item, text) {
+    context.save();
+    context.fillStyle = 'rgba(255,255,255,0.82)';
+    context.fillRect(item.x, item.y, item.width, jordanItemHeight('subtitle', item));
+    context.strokeStyle = 'rgba(255,255,255,0.95)';
+    context.lineWidth = 4;
+    context.beginPath();
+    context.moveTo(item.x, item.y + jordanItemHeight('subtitle', item) - 2);
+    context.lineTo(item.x + item.width, item.y + jordanItemHeight('subtitle', item) - 2);
+    context.stroke();
+    context.fillStyle = '#428dbd';
+    context.font = `${Math.round(item.fontWeight || 600)} ${item.fontSize}px ${canvasFont(item.fontFamily)}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(text, item.x + item.width / 2, item.y + jordanItemHeight('subtitle', item) / 2, item.width - 8);
+    context.restore();
+  }
+
+  function drawJordanBodyBox(context, item, text) {
+    context.save();
+    roundedRect(context, item.x, item.y, item.width, item.height, item.radius || 24);
+    context.fillStyle = `rgba(255,255,255,${(Number(item.opacity) || 84) / 100})`;
+    context.fill();
+    context.fillStyle = '#152636';
+    context.font = '19px Arial';
+    context.textAlign = 'left';
+    context.textBaseline = 'top';
+    const lines = wrapCanvasText(context, text, item.width - 76);
+    lines.slice(0, 24).forEach((line, index) => {
+      context.fillText(line, item.x + 38, item.y + 34 + index * 33);
+    });
+    context.restore();
+  }
+
+  function drawImageCover(context, image, x, y, width, height) {
+    const scale = Math.max(width / image.width, height / image.height);
+    const drawWidth = image.width * scale;
+    const drawHeight = image.height * scale;
+    context.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
+  }
+
+  function roundedRect(context, x, y, width, height, radius) {
+    const safeRadius = Math.min(radius, width / 2, height / 2);
+    context.beginPath();
+    context.moveTo(x + safeRadius, y);
+    context.lineTo(x + width - safeRadius, y);
+    context.quadraticCurveTo(x + width, y, x + width, y + safeRadius);
+    context.lineTo(x + width, y + height - safeRadius);
+    context.quadraticCurveTo(x + width, y + height, x + width - safeRadius, y + height);
+    context.lineTo(x + safeRadius, y + height);
+    context.quadraticCurveTo(x, y + height, x, y + height - safeRadius);
+    context.lineTo(x, y + safeRadius);
+    context.quadraticCurveTo(x, y, x + safeRadius, y);
+  }
+
+  function wrapCanvasText(context, text, maxWidth) {
+    const output = [];
+    String(text || '').split('\n').forEach((paragraph) => {
+      const words = paragraph.split(/\s+/).filter(Boolean);
+      if (!words.length) {
+        output.push('');
+        return;
+      }
+      let line = '';
+      words.forEach((word) => {
+        const next = line ? `${line} ${word}` : word;
+        if (context.measureText(next).width > maxWidth && line) {
+          output.push(line);
+          line = word;
+        } else {
+          line = next;
+        }
+      });
+      output.push(line);
+    });
+    return output;
+  }
+
+  function canvasFont(value) {
+    const font = JORDAN_FONTS.includes(value) ? value : 'Arial';
+    return font.includes(' ') ? `"${font}"` : font;
+  }
+
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = src;
+    });
+  }
+
+  function exportJordanPdf() {
+    const camp = currentCamp();
+    const declaration = normalizeJordanDeclaration(camp.jordanDeclaration || createDefaultJordanDeclaration());
+    const count = [1, 2, 4].includes(Number(declaration.pdfPerPage)) ? Number(declaration.pdfPerPage) : 1;
+    const grid = jordanPdfGrid(count);
+    const scale = Math.min(grid.cellWidth / JORDAN_PAGE_WIDTH, grid.cellHeight / JORDAN_PAGE_HEIGHT);
+    const wrapper = document.createElement('div');
+    wrapper.className = 'export-compose jordan-export-compose pdf';
+    wrapper.innerHTML = `
+      <div class="jordan-pdf-sheet jordan-pdf-${grid.orientation}" style="--jordan-pdf-cols:${grid.cols};--jordan-pdf-rows:${grid.rows};--jordan-pdf-width:${grid.sheetWidth}px;--jordan-pdf-height:${grid.sheetHeight}px;">
+        ${Array.from({ length: count }).map(() => `
+          <div class="jordan-pdf-slot">
+            <div class="jordan-pdf-scale" style="--jordan-pdf-scale:${scale}">
+              ${jordanPageHtml(camp, state.language, { staticExport: true })}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    printElement(wrapper);
+  }
+
+  function jordanPdfGrid(count) {
+    const landscape = count === 2;
+    const cols = count === 1 ? 1 : 2;
+    const rows = count === 4 ? 2 : 1;
+    const sheetWidth = landscape ? 1123 : 794;
+    const sheetHeight = landscape ? 794 : 1123;
+    const padding = 24;
+    const gap = 12;
+    return {
+      cols,
+      rows,
+      sheetWidth,
+      sheetHeight,
+      orientation: landscape ? 'landscape' : 'portrait',
+      cellWidth: (sheetWidth - padding * 2 - gap * (cols - 1)) / cols,
+      cellHeight: (sheetHeight - padding * 2 - gap * (rows - 1)) / rows,
+    };
+  }
+
+  function jordanDeclarationTitle(lang = state.language) {
+    const baseLang = String(lang || '').split('-')[0];
+    const titles = {
+      ko: '요단강선포문',
+      en: 'Jordan River Declaration',
+      pt: 'Declaração do Rio Jordão',
+      es: 'Declaración del río Jordán',
+      th: 'คำประกาศแม่น้ำจอร์แดน',
+      zh: '约旦河宣言',
+      'zh-TW': '約旦河宣言',
+      ja: 'ヨルダン川宣言',
+      fr: 'Déclaration du Jourdain',
+      de: 'Jordan-Erklärung',
+      id: 'Deklarasi Sungai Yordan',
+      vi: 'Tuyên ngôn Sông Giô-đanh',
+      ru: 'Декларация реки Иордан',
+      ar: 'إعلان نهر الأردن',
+      hi: 'यरदन नदी घोषणा',
+      tr: 'Şeria Nehri Bildirisi',
+      tl: 'Deklarasyon ng Ilog Jordan',
+      sw: 'Tamko la Mto Yordani',
+      af: 'Jordaanrivier-verklaring',
+      nl: 'Jordaanverklaring',
+      it: 'Dichiarazione del fiume Giordano',
+      pl: 'Deklaracja rzeki Jordan',
+      ro: 'Declarația râului Iordan',
+      uk: 'Декларація річки Йордан',
+      he: 'הצהרת נהר הירדן',
+      fa: 'اعلامیه رود اردن',
+      ur: 'دریائے یردن کا اعلان',
+      bn: 'যর্দন নদীর ঘোষণা',
+      ta: 'யோர்தான் நதி அறிவிப்பு',
+      te: 'యోర్దాను నది ప్రకటన',
+      ml: 'യോർദ്ദാൻ നദി പ്രഖ്യാപനം',
+      mr: 'यार्देन नदी घोषणा',
+      ne: 'यर्दन नदी घोषणा',
+      my: 'ယော်ဒန်မြစ် ကြေညာချက်',
+      km: 'សេចក្តីប្រកាសទន្លេយ័រដាន់',
+      lo: 'ຖະແຫຼງການແມ່ນ້ຳຈໍແດນ',
+      ms: 'Deklarasi Sungai Yordan',
+      ceb: 'Deklarasyon sa Suba sa Jordan',
+      jv: 'Pranyatan Kali Yordan',
+      su: 'Déklarasi Walungan Yordan',
+      hu: 'Jordán folyó nyilatkozat',
+      cs: 'Prohlášení řeky Jordán',
+      sk: 'Vyhlásenie rieky Jordán',
+      sl: 'Izjava reke Jordan',
+      hr: 'Deklaracija rijeke Jordan',
+      sr: 'Декларација реке Јордан',
+      bg: 'Декларация на река Йордан',
+      mk: 'Декларација на реката Јордан',
+      el: 'Διακήρυξη του ποταμού Ιορδάνη',
+      da: 'Jordanfloden-erklæring',
+      no: 'Jordan-elven-erklæring',
+      sv: 'Jordanflodens deklaration',
+      fi: 'Jordanjoen julistus',
+      et: 'Jordani jõe deklaratsioon',
+      lv: 'Jordānas upes deklarācija',
+      lt: 'Jordano upės deklaracija',
+      ca: 'Declaració del riu Jordà',
+      gl: 'Declaración do río Xordán',
+      eu: 'Jordan ibaiaren adierazpena',
+      ga: 'Dearbhú Abhainn na hIordáine',
+      cy: 'Datganiad Afon Iorddonen',
+      is: 'Yfirlýsing Jórdanár',
+      mt: 'Dikjarazzjoni tax-Xmara Ġordan',
+      la: 'Declaratio Fluminis Iordanis',
+      eo: 'Deklaracio de la Jordano',
+      ht: 'Deklarasyon Rivyè Jouden',
+      mg: 'Fanambarana ny Reniranon’i Jordana',
+      sm: 'Tautinoga o le Vaitafe o Ioritana',
+      mi: 'Whakaputanga o te Awa o Horano',
+      ha: 'Sanarwar Kogin Urdun',
+      ig: 'Nkwupụta Osimiri Jọdan',
+      yo: 'Ìkéde Odò Jọ́dánì',
+      zu: 'Isimemezelo soMfula iJordani',
+      xh: 'Isibhengezo soMlambo iYordan',
+      so: 'Bayaanka Webiga Urdun',
+      ku: 'Daxuyaniya Çemê Urdunê',
+      ps: 'د اردن سیند اعلامیه',
+      kk: 'Иордан өзені декларациясы',
+      ky: 'Иордан дарыясы декларациясы',
+      mn: 'Иордан голын тунхаг',
+      az: 'İordan çayı bəyannaməsi',
+      hy: 'Հորդանան գետի հռչակագիր',
+      ka: 'იორდანეს მდინარის დეკლარაცია',
+      sq: 'Deklarata e lumit Jordan',
+      bs: 'Deklaracija rijeke Jordan',
+      tk: 'Iordan derýasy beýannamasy',
+      uz: 'Iordan daryosi deklaratsiyasi',
+      tg: 'Эъломияи дарёи Урдун',
+      tt: 'Үрдүн елгасы декларациясе',
+    };
+    return titles[lang] || titles[baseLang] || titles.en;
   }
 
   function seatingCanvasStyleVars(seating) {
@@ -4985,7 +5907,7 @@
   }
 
   function normalizeView(value) {
-    return ['schedule', 'report', 'seating'].includes(value) ? value : '';
+    return ['schedule', 'report', 'seating', 'jordan'].includes(value) ? value : '';
   }
 
   function fileBaseName(camp) {

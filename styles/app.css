@@ -82,6 +82,8 @@ button {
 .camp-editor select,
 .translation-editor input,
 .translation-editor select,
+.jordan-editor input,
+.jordan-editor textarea,
 .side-panel input,
 .side-panel select,
 .compact-input {
@@ -91,6 +93,11 @@ button {
   border-radius: 6px;
   background: #fff;
   color: var(--text);
+}
+
+.jordan-editor textarea {
+  resize: vertical;
+  line-height: 1.6;
 }
 
 .topbar select,
@@ -1227,6 +1234,282 @@ button {
   flex-wrap: wrap;
 }
 
+.jordan-shell {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  padding: 14px 14px 88px;
+}
+
+.jordan-layout {
+  display: grid;
+  grid-template-columns: 640px;
+  gap: 12px;
+  align-items: start;
+  justify-content: center;
+}
+
+.jordan-layout.has-sidebar {
+  grid-template-columns: 640px;
+  width: 100%;
+  padding-right: 304px;
+}
+
+.jordan-canvas-wrap {
+  overflow: auto;
+  max-width: 100%;
+}
+
+.jordan-editor {
+  position: fixed;
+  top: 140px;
+  right: 0;
+  bottom: 84px;
+  z-index: 29;
+  width: 290px;
+  max-height: none;
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+  background: #fff;
+  overflow: auto;
+  box-shadow: var(--shadow);
+}
+
+.jordan-editor label,
+.jordan-export-panel label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.jordan-editor input,
+.jordan-editor select,
+.jordan-editor textarea,
+.jordan-export-panel select {
+  min-width: 0;
+  width: 100%;
+}
+
+.jordan-editor .jordan-range-control {
+  grid-template-columns: 44px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 7px;
+}
+
+.jordan-range-control input {
+  width: 100%;
+}
+
+.jordan-range-value {
+  color: var(--text);
+  font-weight: 800;
+  text-align: right;
+}
+
+.jordan-side-section {
+  display: grid;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.jordan-side-section.is-active {
+  border-color: #2f80ed;
+  box-shadow: inset 3px 0 0 #2f80ed;
+}
+
+.jordan-side-section strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.jordan-section-title {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 900;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jordan-page {
+  position: relative;
+  isolation: isolate;
+  width: 640px;
+  height: 880px;
+  min-width: 640px;
+  min-height: 880px;
+  overflow: hidden;
+  border: 1px solid #b8d8e8;
+  background: #ffffff;
+  box-shadow: var(--shadow);
+}
+
+.jordan-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05) 42%, rgba(0, 72, 118, 0.16)),
+    url("../assets/jordan-wave-sharp.png") center / cover no-repeat;
+  filter:
+    saturate(var(--jordan-bg-saturation, 140%))
+    brightness(var(--jordan-bg-brightness, 105%))
+    contrast(var(--jordan-bg-contrast, 90%));
+  opacity: var(--jordan-bg-opacity, 0.5);
+  pointer-events: none;
+}
+
+.jordan-editable {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+}
+
+.jordan-editable.is-editable {
+  cursor: move;
+}
+
+.jordan-editable.is-selected {
+  outline: 2px solid #2f80ed;
+  outline-offset: 3px;
+}
+
+.jordan-resize-handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  z-index: 2;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: #2f80ed;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  cursor: nwse-resize;
+}
+
+.jordan-editable:not(.is-selected) .jordan-resize-handle {
+  opacity: 0;
+}
+
+.jordan-editable.is-editable:hover .jordan-resize-handle {
+  opacity: 1;
+}
+
+.jordan-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(24, 32, 41, 0.88);
+  font-style: italic;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7);
+  white-space: normal;
+}
+
+.jordan-subtitle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px 2px;
+  border-bottom: 4px solid rgba(255, 255, 255, 0.95);
+  color: #428dbd;
+  background: rgba(255, 255, 255, 0.82);
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.jordan-body-card {
+  padding: 34px 38px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+
+.jordan-body {
+  color: #152636;
+  font-size: 19px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+
+.jordan-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.jordan-logo {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  filter: drop-shadow(0 2px 5px rgba(0, 73, 115, 0.45));
+}
+
+.jordan-export-panel {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  z-index: 28;
+  width: min(760px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
+  transform: translateX(-50%);
+  justify-content: center;
+  align-items: center;
+  margin: 0;
+  box-shadow: var(--shadow);
+}
+
+.jordan-export-panel .export-group {
+  align-items: center;
+}
+
+.jordan-export-compose .jordan-page {
+  margin: 0;
+  box-shadow: none;
+}
+
+.jordan-pdf-sheet {
+  width: var(--jordan-pdf-width, 794px);
+  height: var(--jordan-pdf-height, 1123px);
+  display: grid;
+  grid-template-columns: repeat(var(--jordan-pdf-cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--jordan-pdf-rows), minmax(0, 1fr));
+  gap: 12px;
+  padding: 24px;
+  background: #fff;
+}
+
+.jordan-pdf-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.jordan-pdf-scale {
+  width: 640px;
+  height: 880px;
+  transform: scale(var(--jordan-pdf-scale));
+  transform-origin: center;
+}
+
 .seating-export-panel {
   position: fixed;
   left: 50%;
@@ -1979,6 +2262,10 @@ button {
   box-shadow: none;
 }
 
+.jordan-export-compose {
+  gap: 0;
+}
+
 @media (max-width: 1100px) {
   .seating-layout {
     grid-template-columns: 1fr;
@@ -2045,6 +2332,25 @@ button {
     page-break-after: auto;
   }
 
+  .print-area .jordan-export-compose {
+    display: block;
+    width: 100%;
+  }
+
+  .print-area .jordan-pdf-sheet {
+    box-shadow: none !important;
+    overflow: hidden;
+    margin: 0 auto;
+  }
+
+  .print-area .jordan-pdf-portrait {
+    page: jordan-portrait;
+  }
+
+  .print-area .jordan-pdf-landscape {
+    page: jordan-landscape;
+  }
+
   .schedule-print-landscape {
     page: schedule-landscape;
     width: 1560px !important;
@@ -2094,6 +2400,16 @@ button {
 
   @page seating-portrait {
     size: A4 portrait;
+    margin: 0;
+  }
+
+  @page jordan-portrait {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  @page jordan-landscape {
+    size: A4 landscape;
     margin: 0;
   }
 
