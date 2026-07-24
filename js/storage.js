@@ -85,9 +85,22 @@
 
   function syncFromRemote() {
     if (!isSharedEnabled()) return Promise.resolve(null);
+    return requestRemote({}).then((payload) => {
+      const data = typeof payload.data === 'string' ? JSON.parse(payload.data || 'null') : payload.data;
+      return data || null;
+    });
+  }
+
+  function getRemoteMeta() {
+    if (!isSharedEnabled()) return Promise.resolve(null);
+    return requestRemote({ meta: '1' });
+  }
+
+  function requestRemote(params) {
     const callbackName = `campDocsRemote_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
     const separator = SHEET_API_URL.includes('?') ? '&' : '?';
-    const url = `${SHEET_API_URL}${separator}callback=${encodeURIComponent(callbackName)}`;
+    const query = new URLSearchParams({ callback: callbackName, ...params });
+    const url = `${SHEET_API_URL}${separator}${query.toString()}`;
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
       const cleanup = () => {
@@ -97,8 +110,7 @@
       window[callbackName] = (payload) => {
         cleanup();
         try {
-          const data = typeof payload.data === 'string' ? JSON.parse(payload.data || 'null') : payload.data;
-          resolve(data || null);
+          resolve(payload || null);
         } catch (error) {
           reject(error);
         }
@@ -114,6 +126,7 @@
 
   window.CampStorage = {
     hasLocal,
+    getRemoteMeta,
     isSharedEnabled,
     load,
     publishNow,

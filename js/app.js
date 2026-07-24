@@ -252,7 +252,8 @@
       if (storage.publishNow) {
         await storage.publishNow(state.db);
       } else {
-        storage.save(state.db);
+        if (storage.saveLocal) storage.saveLocal(state.db);
+        else storage.save(state.db);
       }
       const verified = await verifySharedUpload(expectedUpdatedAt);
       if (verified) {
@@ -295,9 +296,14 @@
     if (sharedSyncInFlight || document.hidden) return;
     sharedSyncInFlight = true;
     try {
+      const localStamp = Date.parse(state.db.updatedAt || '') || 0;
+      if (storage.getRemoteMeta) {
+        const meta = await storage.getRemoteMeta();
+        const metaStamp = Date.parse(meta?.dataUpdatedAt || meta?.updatedAt || '') || 0;
+        if (!metaStamp || metaStamp <= localStamp) return;
+      }
       const remoteDb = await storage.syncFromRemote();
       if (!remoteDb || !Array.isArray(remoteDb.camps) || !remoteDb.camps.length) return;
-      const localStamp = Date.parse(state.db.updatedAt || '') || 0;
       const remoteStamp = Date.parse(remoteDb.updatedAt || '') || 0;
       if (!remoteStamp || remoteStamp <= localStamp) return;
       applySharedDatabase(remoteDb, { preserveSelection: true, silent });
