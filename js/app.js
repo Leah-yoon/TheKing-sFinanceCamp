@@ -149,6 +149,7 @@
     els.reportView.addEventListener('dragleave', onReportDragLeave);
     els.reportView.addEventListener('drop', onReportDrop);
     els.reportView.addEventListener('mousedown', onReportMouseDown);
+    els.reportView.addEventListener('contextmenu', onReportContextMenu);
 
     els.seatingView.addEventListener('click', onSeatingClick);
     els.seatingView.addEventListener('change', onSeatingChange);
@@ -2019,6 +2020,10 @@
   }
 
   function reportTitleText(lang) {
+    const baseLang = String(lang || '').split('-')[0];
+    const camp = currentCamp();
+    const custom = camp?.customTranslations?.[lang]?.reportTitle || camp?.customTranslations?.[baseLang]?.reportTitle;
+    if (custom) return custom;
     return lang === 'ko' ? '소그룹보고서' : t('reportTitle', lang);
   }
 
@@ -2031,7 +2036,7 @@
     return `
       <section class="report-page" style="--report-margin:${margin}px;--report-title-size:${Number(fonts.title) || 18}px;--report-item-size:${Number(fonts.item) || 13}px;--report-camp-name-size:${Number(fonts.campName) || 16}px">
         ${editHandles ? reportMarginOverlayHtml(margin) : ''}
-        <div class="report-title">${escapeHtml(reportTitleText(lang))}</div>
+        <div class="report-title" data-report-translate-key="reportTitle">${escapeHtml(reportTitleText(lang))}</div>
         <div class="report-grid">${rows.map((row) => reportRowHtml(row, editHandles)).join('')}</div>
       </section>
     `;
@@ -2044,35 +2049,35 @@
 
     if (included.groupNumber || included.leaderName) {
       const cells = [];
-      if (included.groupNumber) cells.push(reportLabelCell(t('groupNumber', lang)), reportBlankCell());
-      if (included.leaderName) cells.push(reportLabelCell(t('leaderName', lang)), reportBlankCell());
+      if (included.groupNumber) cells.push(reportLabelCell('groupNumber', lang), reportBlankCell());
+      if (included.leaderName) cells.push(reportLabelCell('leaderName', lang), reportBlankCell());
       if (cells.length === 2) cells.push(reportBlankCell('report-span-2'));
       rows.push({ id: 'groupInfo', className: 'report-row-compact', minHeight: 36, fixedHeight: 38, cells });
     }
     if (included.roles) {
-      rows.push({ id: 'roles', className: 'report-row-compact', minHeight: 48, fixedHeight: 56, cells: [reportLabelCell(t('roles', lang)), reportRoleCell(lang)] });
+      rows.push({ id: 'roles', className: 'report-row-compact', minHeight: 48, fixedHeight: 56, cells: [reportLabelCell('roles', lang), reportRoleCell(lang)] });
     }
     if (included.date || included.place) {
       const cells = [];
-      if (included.date) cells.push(reportLabelCell(t('date', lang)), reportTextCell(reportDatePlaceholder(lang), 'report-date-entry'));
-      if (included.place) cells.push(reportLabelCell(t('place', lang)), reportBlankCell());
+      if (included.date) cells.push(reportLabelCell('date', lang), reportTextCell(reportDatePlaceholder(lang), 'report-date-entry', 'dayLabel'));
+      if (included.place) cells.push(reportLabelCell('place', lang), reportBlankCell());
       if (cells.length === 2) cells.push(reportBlankCell('report-span-2'));
       rows.push({ id: 'datePlace', className: 'report-row-compact', minHeight: 34, fixedHeight: 38, cells });
     }
     if (included.attendees) {
-      rows.push({ id: 'attendees', className: 'report-row-compact', minHeight: 34, fixedHeight: 38, cells: [reportLabelCell(t('attendees', lang)), reportBlankCell('report-span-3')] });
+      rows.push({ id: 'attendees', className: 'report-row-compact', minHeight: 34, fixedHeight: 38, cells: [reportLabelCell('attendees', lang), reportBlankCell('report-span-3')] });
     }
     if (included.absenteeReasons) {
-      rows.push({ id: 'absenteeReasons', className: 'report-row-compact', minHeight: 38, fixedHeight: 42, cells: [reportLabelCell(t('absenteeReasons', lang)), reportBlankCell('report-span-3')] });
+      rows.push({ id: 'absenteeReasons', className: 'report-row-compact', minHeight: 38, fixedHeight: 42, cells: [reportLabelCell('absenteeReasons', lang), reportBlankCell('report-span-3')] });
     }
     if (included.contentsSharing) {
-      rows.push({ id: 'contentsSharing', className: 'report-row-fill report-row-sharing', minHeight: 180, flex: 5, cells: [reportLabelCell(t('contentsSharing', lang)), reportBlankCell('report-span-3 report-fill-cell')] });
+      rows.push({ id: 'contentsSharing', className: 'report-row-fill report-row-sharing', minHeight: 180, flex: 5, cells: [reportLabelCell('contentsSharing', lang), reportBlankCell('report-span-3 report-fill-cell')] });
     }
     if (included.prayerRequests) {
-      rows.push({ id: 'prayerRequests', className: 'report-row-fill', minHeight: 120, flex: 2, cells: [reportLabelCell(t('prayerRequests', lang)), reportBlankCell('report-span-3 report-fill-cell')] });
+      rows.push({ id: 'prayerRequests', className: 'report-row-fill', minHeight: 120, flex: 2, cells: [reportLabelCell('prayerRequests', lang), reportBlankCell('report-span-3 report-fill-cell')] });
     }
     if (included.staffFeedback) {
-      rows.push({ id: 'staffFeedback', className: 'report-row-fill', minHeight: 80, flex: 1, cells: [reportLabelCell(t('staffFeedback', lang)), reportBlankCell('report-span-3 report-fill-cell')] });
+      rows.push({ id: 'staffFeedback', className: 'report-row-fill', minHeight: 80, flex: 1, cells: [reportLabelCell('staffFeedback', lang), reportBlankCell('report-span-3 report-fill-cell')] });
     }
     if (included.campName) {
       rows.push({ id: 'campName', className: 'report-row-footer', minHeight: 44, fixedHeight: 46, cells: [{ className: 'report-footer-camp report-span-4', text: `NCMN ${officialCampName(camp)}` }] });
@@ -2091,23 +2096,23 @@
     return rows;
   }
 
-  function reportLabelCell(text) {
-    return { className: 'report-label', text };
+  function reportLabelCell(key, lang) {
+    return { className: 'report-label', text: t(key, lang), translationKey: key };
   }
 
-  function reportTextCell(text, className = '') {
-    return { className, text };
+  function reportTextCell(text, className = '', translationKey = '') {
+    return { className, text, translationKey };
   }
 
   function reportRoleCell(lang) {
     return {
       className: 'report-span-3 report-role-cell',
       html: `
-        <span>${escapeHtml(t('writing', lang))} :</span>
-        <span>${escapeHtml(t('praising', lang))} :</span>
+        <span data-report-translate-key="writing">${escapeHtml(t('writing', lang))} :</span>
+        <span data-report-translate-key="praising">${escapeHtml(t('praising', lang))} :</span>
         <span></span>
-        <span>${escapeHtml(t('timeKeeper', lang))} :</span>
-        <span>${escapeHtml(t('prayer', lang))} :</span>
+        <span data-report-translate-key="timeKeeper">${escapeHtml(t('timeKeeper', lang))} :</span>
+        <span data-report-translate-key="prayer">${escapeHtml(t('prayer', lang))} :</span>
         <span></span>
       `,
     };
@@ -2140,8 +2145,9 @@
   }
 
   function reportCellHtml(cell) {
-    if (cell.html) return `<div class="report-cell ${escapeAttr(cell.className || '')}">${cell.html}</div>`;
-    return `<div class="report-cell ${escapeAttr(cell.className || '')}">${escapeHtml(cell.text || '')}</div>`;
+    const translationAttr = cell.translationKey ? ` data-report-translate-key="${escapeAttr(cell.translationKey)}"` : '';
+    if (cell.html) return `<div class="report-cell ${escapeAttr(cell.className || '')}"${translationAttr}>${cell.html}</div>`;
+    return `<div class="report-cell ${escapeAttr(cell.className || '')}"${translationAttr}>${escapeHtml(cell.text || '')}</div>`;
   }
 
   function reportMarginOverlayHtml(margin) {
@@ -2213,6 +2219,70 @@
     if (action === 'copy-report') exportReportClipboard();
     if (action === 'png-report') exportReportPng();
     if (action === 'pdf-report') exportReportPdf();
+  }
+
+  function onReportContextMenu(event) {
+    if (!state.editMode) return;
+    const node = event.target.closest('[data-report-translate-key]');
+    if (!node || !els.reportView.contains(node)) return;
+    event.preventDefault();
+    const key = node.dataset.reportTranslateKey;
+    showContextMenu(event.clientX, event.clientY, [
+      { label: '번역 수정', action: () => editReportTranslation(key) },
+      { label: '기본값으로 되돌리기', action: () => resetReportTranslation(key) },
+    ]);
+  }
+
+  function editReportTranslation(key) {
+    const camp = currentCamp();
+    const current = t(key, state.language, camp);
+    const label = reportTranslationLabel(key);
+    const language = languageLabel(state.language);
+    const next = window.prompt(`${label}\n${language} 번역을 입력하세요.`, current);
+    if (next === null) return;
+    const value = next.trim();
+    if (!value) {
+      resetReportTranslation(key);
+      return;
+    }
+    camp.customTranslations[state.language] = camp.customTranslations[state.language] || {};
+    camp.customTranslations[state.language][key] = value;
+    saveDatabase();
+    renderReport();
+    notify('소그룹보고서 번역을 반영했습니다.');
+  }
+
+  function resetReportTranslation(key) {
+    const camp = currentCamp();
+    if (camp.customTranslations?.[state.language]) {
+      delete camp.customTranslations[state.language][key];
+    }
+    saveDatabase();
+    renderReport();
+    notify('소그룹보고서 번역을 기본값으로 되돌렸습니다.');
+  }
+
+  function reportTranslationLabel(key) {
+    const labels = {
+      reportTitle: '제목',
+      groupNumber: '조 번호',
+      leaderName: '조간사',
+      roles: '역할',
+      writing: '기록',
+      praising: '찬양',
+      timeKeeper: '타임키퍼',
+      prayer: '기도',
+      date: '날짜',
+      dayLabel: '일차',
+      place: '장소',
+      attendees: '참석자',
+      absenteeReasons: '결석자 및 사유',
+      contentsSharing: '나눔 내용',
+      prayerRequests: '기도제목',
+      staffFeedback: '간사 피드백',
+      campName: '캠프명',
+    };
+    return labels[key] || key;
   }
 
   function onReportDragStart(event) {

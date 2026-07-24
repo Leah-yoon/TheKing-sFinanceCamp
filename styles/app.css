@@ -1154,6 +1154,10 @@ button {
   column-gap: 8px;
 }
 
+.report-shell.has-sidebar [data-report-translate-key] {
+  cursor: context-menu;
+}
+
 .report-footer-camp {
   display: grid;
   place-items: center;
