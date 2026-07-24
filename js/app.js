@@ -227,7 +227,10 @@
     if (!storage.syncFromRemote || !storage.isSharedEnabled || !storage.isSharedEnabled()) return;
     storage.syncFromRemote()
       .then((remoteDb) => {
-        if (!remoteDb || !Array.isArray(remoteDb.camps) || !remoteDb.camps.length) return;
+        if (!remoteDb || !Array.isArray(remoteDb.camps) || !remoteDb.camps.length) {
+          publishLocalDatabaseToSharedIfNeeded(hadLocalData);
+          return;
+        }
         const localStamp = Date.parse(state.db.updatedAt || '') || 0;
         const remoteStamp = Date.parse(remoteDb.updatedAt || '') || 0;
         if (hadLocalData && localStamp && remoteStamp && remoteStamp <= localStamp) return;
@@ -245,6 +248,14 @@
         console.warn(error);
         notify('공유 저장소를 불러오지 못해 로컬 저장으로 계속합니다.', 'error');
       });
+  }
+
+  function publishLocalDatabaseToSharedIfNeeded(hadLocalData) {
+    if (!hadLocalData || !state.db?.camps?.length || !storage.save) return;
+    state.db.activeCampId = state.selectedCampId;
+    state.db.updatedAt = new Date().toISOString();
+    storage.save(state.db);
+    notify('공유 저장소가 비어 있어 이 컴퓨터의 데이터를 등록했습니다.');
   }
 
   function notify(message, type = 'info') {
