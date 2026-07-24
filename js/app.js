@@ -63,6 +63,7 @@
       campSelect: document.getElementById('campSelect'),
       languageSelect: document.getElementById('languageSelect'),
       addCampButton: document.getElementById('addCampButton'),
+      sharedUploadButton: document.getElementById('sharedUploadButton'),
       editButton: document.getElementById('editButton'),
       campEditor: document.getElementById('campEditor'),
       translationEditor: document.getElementById('translationEditor'),
@@ -106,6 +107,8 @@
       showCampEditor('add');
       renderViews();
     });
+
+    els.sharedUploadButton.addEventListener('click', publishCurrentDatabaseToShared);
 
     els.editButton.addEventListener('click', () => {
       if (state.editMode) {
@@ -221,6 +224,54 @@
     state.db.activeCampId = state.selectedCampId;
     state.db.updatedAt = new Date().toISOString();
     storage.save(state.db);
+  }
+
+  async function publishCurrentDatabaseToShared() {
+    if (!storage.isSharedEnabled || !storage.isSharedEnabled()) {
+      notify('공유 저장소 URL이 설정되어 있지 않습니다.', 'error');
+      return;
+    }
+    if (!window.confirm('현재 이 화면의 전체 데이터를 공유저장소에 올릴까요? 다른 컴퓨터는 이 데이터를 받아오게 됩니다.')) {
+      return;
+    }
+    state.db.activeCampId = state.selectedCampId;
+    state.db.updatedAt = new Date().toISOString();
+    const expectedUpdatedAt = state.db.updatedAt;
+    els.sharedUploadButton.disabled = true;
+    els.sharedUploadButton.textContent = '저장중';
+    try {
+      if (storage.publishNow) {
+        await storage.publishNow(state.db);
+      } else {
+        storage.save(state.db);
+      }
+      const verified = await verifySharedUpload(expectedUpdatedAt);
+      if (verified) {
+        notify('공유저장소에 현재 데이터를 올렸습니다.');
+      } else {
+        notify('업로드 요청은 보냈지만 확인되지 않았습니다. 잠시 뒤 다시 눌러주세요.', 'error');
+      }
+    } catch (error) {
+      console.warn(error);
+      notify('공유저장소 업로드에 실패했습니다.', 'error');
+    } finally {
+      els.sharedUploadButton.disabled = false;
+      els.sharedUploadButton.textContent = '공유저장';
+    }
+  }
+
+  async function verifySharedUpload(expectedUpdatedAt) {
+    if (!storage.syncFromRemote) return false;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await delay(1400);
+      const remoteDb = await storage.syncFromRemote();
+      if (remoteDb?.updatedAt && remoteDb.updatedAt === expectedUpdatedAt) return true;
+    }
+    return false;
+  }
+
+  function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   function refreshFromSharedStorage(hadLocalData) {
@@ -686,6 +737,8 @@
       .join('');
 
     els.addCampButton.textContent = '신규캠프추가';
+    els.sharedUploadButton.textContent = '공유저장';
+    els.sharedUploadButton.hidden = !(storage.isSharedEnabled && storage.isSharedEnabled());
     els.editButton.classList.toggle('is-active', state.editMode);
     els.editButton.textContent = state.editMode ? '수정중' : '수정';
   }

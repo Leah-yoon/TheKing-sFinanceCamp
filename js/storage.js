@@ -44,6 +44,19 @@
     }, REMOTE_SAVE_DELAY);
   }
 
+  async function publishNow(data) {
+    if (!isSharedEnabled()) return false;
+    const payload = JSON.stringify(data);
+    try {
+      localStorage.setItem(STORAGE_KEY, payload);
+    } catch (error) {
+      console.warn('로컬 저장소에 저장하지 못했습니다.', error);
+    }
+    pendingRemotePayload = '';
+    clearTimeout(remoteSaveTimer);
+    return saveRemote(payload);
+  }
+
   async function saveRemote(payload) {
     if (!isSharedEnabled() || !payload) return false;
     try {
@@ -93,6 +106,7 @@
     hasLocal,
     isSharedEnabled,
     load,
+    publishNow,
     save,
     syncFromRemote,
   };

@@ -50,10 +50,10 @@ button {
   right: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: 86px minmax(360px, 1fr) max-content 210px 122px 70px;
+  grid-template-columns: 86px minmax(340px, 1fr) max-content 210px 122px 82px 70px;
   gap: 8px;
   align-items: end;
-  min-width: 1434px;
+  min-width: 1520px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.96);
