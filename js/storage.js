@@ -1,6 +1,6 @@
 (function () {
   const STORAGE_KEY = 'king-finance-camp-docs-v1';
-  const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbynoq27-4mykEj45hkz_50WgIAPPyyj_3RlhX2by1hMJ306SEPpOfP4PRGPFZwMm3Mb/exec';
+  const SHARED_STORAGE_URL = 'https://script.google.com/macros/s/AKfycbwm1mgewIZZMVGSTVbxSRdOFXDyp8MOMH5Wp-fDt_wfgSzn2o2gP6QgV4SveZMNLtq0/exec';
   const REMOTE_SAVE_DELAY = 700;
 
   let remoteSaveTimer = null;
@@ -42,7 +42,7 @@
   }
 
   function isSharedEnabled() {
-    return Boolean(SHEET_API_URL);
+    return Boolean(SHARED_STORAGE_URL);
   }
 
   function queueRemoteSave(data) {
@@ -70,7 +70,7 @@
   async function saveRemote(payload) {
     if (!isSharedEnabled() || !payload) return false;
     try {
-      await fetch(SHEET_API_URL, {
+      await fetch(SHARED_STORAGE_URL, {
         method: 'POST',
         mode: 'no-cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -98,9 +98,9 @@
 
   function requestRemote(params) {
     const callbackName = `campDocsRemote_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-    const separator = SHEET_API_URL.includes('?') ? '&' : '?';
+    const separator = SHARED_STORAGE_URL.includes('?') ? '&' : '?';
     const query = new URLSearchParams({ callback: callbackName, ...params });
-    const url = `${SHEET_API_URL}${separator}${query.toString()}`;
+    const url = `${SHARED_STORAGE_URL}${separator}${query.toString()}`;
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
       const cleanup = () => {
