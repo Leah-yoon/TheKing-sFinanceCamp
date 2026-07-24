@@ -27,6 +27,16 @@
     }
   }
 
+  function saveLocal(data) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      return true;
+    } catch (error) {
+      console.warn('로컬 저장소에 저장하지 못했습니다.', error);
+      return false;
+    }
+  }
+
   function hasLocal() {
     return Boolean(localStorage.getItem(STORAGE_KEY));
   }
@@ -108,6 +118,7 @@
     load,
     publishNow,
     save,
+    saveLocal,
     syncFromRemote,
   };
 })();

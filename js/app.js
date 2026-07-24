@@ -36,6 +36,10 @@
 
   const els = {};
   let scheduleCanvasObserver = null;
+  let sharedSyncTimer = null;
+  let sharedSyncInFlight = false;
+  let lastSharedSyncNoticeAt = 0;
+  const SHARED_SYNC_INTERVAL_MS = 5000;
   const JORDAN_PAGE_WIDTH = 640;
   const JORDAN_PAGE_HEIGHT = 880;
   const JORDAN_FONTS = ['Arial', 'Georgia', 'Times New Roman', 'Trebuchet MS', 'Malgun Gothic'];
@@ -54,6 +58,7 @@
     bindEvents();
     renderAll();
     refreshFromSharedStorage(hadLocalData);
+    startSharedStorageSync();
   }
 
   function cacheElements() {
@@ -196,6 +201,10 @@
       document.body.classList.remove('is-printing');
       els.printArea.innerHTML = '';
     });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) pullSharedStorageUpdates({ silent: true });
+    });
   }
 
   function populateDatalists() {
@@ -272,6 +281,68 @@
 
   function delay(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function startSharedStorageSync() {
+    if (!storage.syncFromRemote || !storage.isSharedEnabled || !storage.isSharedEnabled()) return;
+    clearInterval(sharedSyncTimer);
+    sharedSyncTimer = setInterval(() => {
+      pullSharedStorageUpdates({ silent: true });
+    }, SHARED_SYNC_INTERVAL_MS);
+  }
+
+  async function pullSharedStorageUpdates({ silent = true } = {}) {
+    if (sharedSyncInFlight || document.hidden) return;
+    sharedSyncInFlight = true;
+    try {
+      const remoteDb = await storage.syncFromRemote();
+      if (!remoteDb || !Array.isArray(remoteDb.camps) || !remoteDb.camps.length) return;
+      const localStamp = Date.parse(state.db.updatedAt || '') || 0;
+      const remoteStamp = Date.parse(remoteDb.updatedAt || '') || 0;
+      if (!remoteStamp || remoteStamp <= localStamp) return;
+      applySharedDatabase(remoteDb, { preserveSelection: true, silent });
+    } catch (error) {
+      console.warn(error);
+      if (!silent) notify('공유 저장소 동기화에 실패했습니다.', 'error');
+    } finally {
+      sharedSyncInFlight = false;
+    }
+  }
+
+  function applySharedDatabase(remoteDb, { preserveSelection = true, silent = true } = {}) {
+    const previousCampId = state.selectedCampId;
+    const previousYear = state.selectedYear;
+    const previousLanguage = state.language;
+    const previousEditMode = state.editMode;
+    const previousAuthorizedCampId = state.editAuthorizedCampId;
+    remoteDb.camps.forEach(migrateCamp);
+    state.db = remoteDb;
+    const stillHasCamp = state.db.camps.some((camp) => camp.id === previousCampId);
+    if (preserveSelection && stillHasCamp) {
+      state.selectedCampId = previousCampId;
+      state.selectedYear = previousYear || getCampYear(currentCamp());
+      state.language = currentCamp()?.languages?.includes(previousLanguage)
+        ? previousLanguage
+        : currentCamp()?.languages?.[0] || 'ko';
+      state.editMode = previousEditMode;
+      state.editAuthorizedCampId = previousAuthorizedCampId;
+    } else {
+      revokeEditMode();
+      state.selectedCampId = remoteDb.activeCampId || remoteDb.camps[0]?.id || '';
+      state.selectedYear = getCampYear(currentCamp()) || state.selectedYear;
+      state.language = currentCamp()?.languages?.includes(previousLanguage)
+        ? previousLanguage
+        : currentCamp()?.languages?.[0] || 'ko';
+    }
+    if (storage.saveLocal) storage.saveLocal(state.db);
+    else storage.save(state.db);
+    renderAll();
+    maybeNotifySharedSync(silent);
+  }
+
+  function maybeNotifySharedSync(silent) {
+    if (silent) return;
+    notify('공유 저장소 최신 데이터를 반영했습니다.');
   }
 
   function refreshFromSharedStorage(hadLocalData) {
